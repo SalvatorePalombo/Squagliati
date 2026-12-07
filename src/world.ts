@@ -332,6 +332,58 @@ function syncCastles(st: State): void {
   });
 }
 
+// ---- Onde: walls of turquoise water with a white curl of foam; a high wave's strip is
+// marked on the sand ahead of it
+const waveWater = std(0x27c3cf, 0.3, { transparent: true, opacity: 0.92 }), foamMat = std(0xffffff, 0.6);
+/** Every point of a wave sits on what is under it: sea level out at sea, the sand on the island,
+ *  and up the island's rounded rim in between, so a wave climbs the shore a stretch at a time. */
+function hugGround(m: THREE.Material): void {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uRim = { value: tune.arenaRadius }; sh.uniforms.uLift = { value: -SEA_Y };
+    sh.vertexShader = 'uniform float uRim;\nuniform float uLift;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+      vec4 wp = modelMatrix * vec4(transformed, 1.0);
+      wp.y += uLift * smoothstep(uRim + 0.9, uRim - 0.5, length(wp.xz));
+      vec4 mvPosition = viewMatrix * wp;
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+}
+hugGround(waveWater); hugGround(foamMat);
+const warnMat = new THREE.MeshBasicMaterial({ color: 0x3a8cff, transparent: true, opacity: 0.3, depthWrite: false });
+interface WaveView { g: THREE.Group; body: THREE.Mesh; foam: THREE.Mesh; warn: THREE.Mesh }
+function makeWave(): WaveView {
+  const g = new THREE.Group(); g.visible = false; scene3.add(g);
+  // a dome of water lying across the wave's path (the group's z), a roll of foam on its crest
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24, 64, false, Math.PI / 2, Math.PI), waveWater); // many rings along it, so it can bend over the rim
+  body.rotation.x = Math.PI / 2; g.add(body);
+  const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1, 10, 64), foamMat); foam.rotation.x = Math.PI / 2; g.add(foam);
+  const warn = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), warnMat); warn.rotation.x = -Math.PI / 2; warn.renderOrder = 1; scene3.add(warn); warn.visible = false;
+  return { g, body, foam, warn };
+}
+const waveViews = Array.from({ length: 6 }, makeWave);
+function syncWaves(st: State): void {
+  const R = tune.arenaRadius, on = st.mode === 'onde';
+  waveViews.forEach((v, k) => {
+    const w = on ? st.waves[k] : undefined;
+    v.g.visible = !!w; v.warn.visible = !!w && w.kind === 'high' && w.s < R;
+    if (!w) return;
+    const c = Math.cos(w.ang), s = Math.sin(w.ang), high = w.kind === 'high';
+    const len = high ? w.half * 2 : R * 2 + 6, h = high ? 1.6 : 0.55;
+    // across the path, centred on the strip; it climbs from the sea onto the sand
+    const cx = c * w.s - s * w.off, cz = s * w.s + c * w.off;
+    v.g.position.set(cx, SEA_Y, cz); // the shader lifts each point onto the sand under it
+    v.body.frustumCulled = v.foam.frustumCulled = false; v.g.rotation.y = -w.ang;
+    v.body.scale.set(h * 1.1, len, h); v.body.position.set(-h * 0.3, 0, 0);
+    v.foam.scale.set(high ? 0.9 : 0.4, len * 1.01, high ? 0.9 : 0.4); v.foam.position.set(0.15 * h, h * 0.95, 0);
+    if (v.warn.visible) { // the strip it will sweep, from its front to the far shore, pulsing
+      const from = Math.max(w.s, -R), to = R + 1, mid = (from + to) / 2;
+      v.warn.position.set(c * mid - s * w.off, 0.03, s * mid + c * w.off);
+      v.warn.rotation.set(-Math.PI / 2, 0, -w.ang); // the plane's x runs along the path
+      v.warn.scale.set(to - from, w.half * 2, 1);
+      warnMat.opacity = 0.18 + 0.12 * Math.abs(Math.sin(st.t * 6));
+    }
+  });
+}
+
 /** A splash ring where a gelato fell into the sea. */
 export function splashAt(p: Player): void {
   const m = models[p.i]; m.splash.visible = true; m.splash.position.set(p.x, SEA_Y + 0.05, p.z); m.splashT = 0;
@@ -426,7 +478,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   let y = 0;
   if (p.sea > 0) y = -1.6 * Math.min(1, (tune.seaRespawn - p.sea) * 4) + (p.sea < 0.25 ? (0.25 - p.sea) * 6 : 0);
   const flown = !p.alive && p.out === 'flown';
-  if (p.alive) y += p.lift * 1.6;
+  if (p.alive) y += p.lift * 1.6 + p.air;
   if (flown) { y = 1.6 + (st.phaseT - p.outAt) * 3.5; m.g.visible = y < 18; }
   const winning = st.phase === 'win' && (st.winners.includes(p.i) || st.winner === p.i);
   if (winning) y += Math.abs(Math.sin(t * 9)) * 0.7;
@@ -445,7 +497,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.body.matrix.copy(partM).multiply(shearM).multiply(scaleM.makeScale(sxz, sy, sxz));
   m.body.matrixWorldNeedsUpdate = true;
   if (c.rig) { // arms, legs, claws and tentacles follow what the character is doing
-    const act: Act = !upright ? 'down' : winning ? 'win' : p.stun > 0 ? 'stun' : p.dash > 0 ? 'shove' : p.dig > 0 ? 'dig' : p.carry > 0 ? 'carry' : 'walk';
+    const act: Act = !upright ? 'down' : winning ? 'win' : p.air > 0 ? 'jump' : p.stun > 0 || p.swept > 0 ? 'stun' : p.dash > 0 ? 'shove' : p.dig > 0 ? 'dig' : p.carry > 0 ? 'carry' : 'walk';
     c.rig({ t, dt: m.jelly.dt || 1 / 60, phase: m.jelly.phase, run: moving ? Math.min(1, sp) : 0, act });
   }
   { // wilting in the heat: squat and spread as freshness goes; the gelato melts down further
@@ -460,7 +512,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.puddle.visible = !p.alive && !flown && (p.char === 'gelato' || p.out === 'popped');
   m.shadow.visible = p.alive && p.sea <= 0;
   m.shadow.position.set(p.x, 0.028, p.z);
-  m.shadow.scale.setScalar(1 - p.lift * 0.5);
+  m.shadow.scale.setScalar(Math.max(0.4, 1 - p.lift * 0.5 - p.air * 0.35));
 }
 
 /** Copies the state onto the meshes and draws the 3D frame. */
@@ -498,6 +550,7 @@ export function render3d(st: State): void {
   });
   syncBalloon(st);
   syncCastles(st);
+  syncWaves(st);
   updateFx(st);
   renderer.render(scene3, camera);
 }

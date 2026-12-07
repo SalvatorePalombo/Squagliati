@@ -2,8 +2,8 @@
 // and people's input come in through hooks, so Vitest can play whole rounds in Node.
 import { tune } from '../config';
 import { CHARS, CHAR_NAME } from './palette';
-import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
-import type { Castle, CharKind, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
+import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, waveHits, wavePace, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
+import type { Castle, CharKind, Wave, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
 
 export interface Hooks {
   humanInput(p: Player): Input;
@@ -43,7 +43,7 @@ let seedNow = 1;
 /** A fresh state from the seed (the title's, or a new match's). */
 export function reset(seed: number = seedNow): void {
   seedNow = seed; rng = makeRng(seed);
-  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, castles: [], teams: [], winners: [], buckets: [], throws: [], bucketT: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
+  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, castles: [], teams: [], winners: [], buckets: [], throws: [], bucketT: 0, waves: [], waveT: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
 }
 reset();
 
@@ -53,7 +53,7 @@ export function makePlayer(i: number): Player {
     i, ctrl: seats[i], char: chars[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
     tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: CHAR_NAME[chars[i]],
     x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
-    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1,
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0,
   };
 }
 export function startMatch(): void {
@@ -96,12 +96,18 @@ export function newRound(): void {
     const a = Math.PI / 4 + i * Math.PI / 2, r = 4.6;
     p.x = Math.cos(a) * r; p.z = Math.sin(a) * r; p.vx = p.vz = 0; p.fx = -Math.cos(a); p.fz = -Math.sin(a);
     p.helped = help[i];
-    p.hpMax = tune.hpPerScoop * 3 + (p.helped && ombra ? tune.trailingBonus : 0); p.hp = p.hpMax;
-    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null; p.carry = 0; p.dig = 0; p.digOn = -1;
+    p.hpMax = tune.hpPerScoop * 3 + (p.helped && (ombra || state.mode === 'onde') ? tune.hpPerScoop : 0); p.hp = p.hpMax;
+    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null; p.carry = 0; p.dig = 0; p.digOn = -1; p.air = 0; p.vy = 0; p.swept = 0;
   });
   state.drips.length = 0;
   state.balloon = null;
-  state.castles = []; state.teams = []; state.buckets = []; state.throws = [];
+  state.castles = []; state.teams = []; state.buckets = []; state.throws = []; state.waves = [];
+  if (state.mode === 'onde') {
+    state.shades = []; state.waveT = tune.waveFirst;
+    state.msg = 'SALTA LE ONDE!';
+    events.push({ type: 'round', n: state.round, mode: state.mode });
+    return;
+  }
   if (state.mode === 'castelli') {
     state.shades = [];
     // two teams of two, a castle each on opposite sides; the pairing is the trailing player's help
@@ -179,6 +185,7 @@ function updateShades(dt: number): void {
 // ---- Bots ---------------------------------------------------------------------------------------
 function botThink(p: Player): void {
   const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
+  if (state.mode === 'onde') { botWaves(p); return; } // a jump needs timing to the frame
   b.t -= STEP; if (b.t > 0) return; b.t = tune.botThink * lvl.think * (0.8 + rng() * 0.4);
   if (state.mode === 'palloncino') { botBalloon(p); return; }
   if (state.mode === 'castelli') { botCastle(p); return; }
@@ -288,6 +295,51 @@ function botCastle(p: Player): void {
   const r = Math.hypot(p.x, p.z);
   if (r > R - 1.0) { b.ix -= p.x / r * 0.8; b.iz -= p.z / r * 0.8; }
 }
+/** Onde: step out of a high wave's strip, jump a low wave just before it arrives, keep off the
+ *  rim, and now and then jump onto a rival close by. */
+function botWaves(p: Player): void {
+  const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
+  b.shove = false;
+  if (p.air > 0) return; // mid-jump it keeps the way it took off
+  let ix = -p.x * 0.12, iz = -p.z * 0.12; // drift back towards the middle
+  let threat = false;
+  for (const w of state.waves) {
+    const c = Math.cos(w.ang), sn = Math.sin(w.ang);
+    const along = p.x * c + p.z * sn, across = -p.x * sn + p.z * c, eta = (along - w.s) / w.speed;
+    if (eta < 0 || eta > (w.fumble.includes(p.i) ? 0.3 : tune.botReact / lvl.think)) continue; // easy bots notice late; a fumbled wave too late
+    if (w.kind === 'high') {
+      if (Math.abs(across - w.off) > w.half + 0.7) continue;
+      threat = true;
+      // out of the strip by the nearer side that stays on the island
+      let side = across >= w.off ? 1 : -1;
+      const tx = -sn * (w.off + side * (w.half + 1)), tz = c * (w.off + side * (w.half + 1));
+      if (Math.hypot(tx + c * along, tz + sn * along) > R - 0.8) side = -side;
+      ix = -sn * side * 1.5; iz = c * side * 1.5;
+    } else if (!w.fumble.includes(p.i) && eta < tune.botJumpLead * (0.75 + rng() * 0.5) && p.air <= 0) {
+      threat = true; b.shove = true;
+    }
+  }
+  // a low wave due at them within a second: they will jump it, so do not jump at them now
+  const jumpsSoon = (o: Player): boolean => state.waves.some(w => {
+    if (w.kind !== 'low') return false;
+    const eta = (o.x * Math.cos(w.ang) + o.z * Math.sin(w.ang) - w.s) / w.speed; return eta > 0 && eta < 1;
+  });
+  if (!threat && p.air <= 0 && p.cool <= 0) { // a rival close by: jump on them
+    for (const o of state.players) {
+      if (o === p || !o.alive || o.sea > 0 || o.air > 0 || jumpsSoon(o)) continue;
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      // a jump carries about its own length forward: take off that far short of them, aiming where they will be
+      if (d > 1.2 && d < 3.2 && rng() < 0.03 * lvl.range) {
+        const air = 2 * tune.jumpSpeed / tune.gravity, tx = o.x + o.vx * air - p.x, tz = o.z + o.vz * air - p.z, l = Math.hypot(tx, tz) || 1;
+        const k = Math.min(1, l / (tune.moveSpeed * air)); // ease off the stick so the jump lands on them, not past
+        ix = tx / l * k; iz = tz / l * k; b.shove = true; b.ix = ix; b.iz = iz; return;
+      }
+    }
+  }
+  const r = Math.hypot(p.x, p.z);
+  if (r > R - 1.5) { ix -= p.x / r; iz -= p.z / r; }
+  b.ix = ix; b.iz = iz;
+}
 function botInput(p: Player): Input {
   botThink(p);
   const b = p.bot!, sh = b.shove; b.shove = false;
@@ -304,14 +356,17 @@ function updatePlayers(dt: number, frozen: boolean): void {
       p.sea -= dt;
       if (p.sea <= 0) {
         const r = Math.hypot(p.x, p.z) || 1; p.x = p.x / r * (R - 1.4); p.z = p.z / r * (R - 1.4); p.vx = p.vz = 0; p.squash = 0.4;
-        if (p.hp <= 0) killPlayer(p);
+        if (p.hp <= 0) killPlayer(p, state.mode === 'onde' ? 'washed' : 'melted');
       }
       continue;
     }
     p.cool = Math.max(0, p.cool - dt);
     const inp: Input = frozen ? { x: 0, z: 0, shove: false } : (p.bot ? botInput(p) : hooks.humanInput(p));
     let ix = inp.x, iz = inp.z; const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
-    if (p.stun > 0) {
+    if (state.mode === 'onde') updateJump(p, dt, inp.shove);
+    if (p.swept > 0) { // carried off by a high wave: no say until the sea
+      p.swept -= dt;
+    } else if (p.stun > 0) {
       p.stun -= dt; const f = Math.exp(-tune.friction * dt); p.vx *= f; p.vz *= f;
     } else if (p.dash > 0) {
       p.dash -= dt; const f = Math.exp(-2 * dt); p.vx *= f; p.vz *= f;
@@ -320,7 +375,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       if (p.dig <= 0) finishDig(p);
     } else if (inp.shove && p.cool <= 0 && state.mode === 'castelli' && (p.carry > 0 || digTarget(p) >= 0)) {
       if (p.carry > 0) throwBucket(p, inp, ix, iz, il); else startDig(p, digTarget(p));
-    } else if (inp.shove && p.cool <= 0) {
+    } else if (inp.shove && p.cool <= 0 && state.mode !== 'onde') {
       let dx: number, dz: number;
       if (inp.aim != null) { dx = Math.cos(inp.aim); dz = Math.sin(inp.aim); }
       else if (il > 0.1) { dx = ix / Math.min(1, il); dz = iz / Math.min(1, il); const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
@@ -355,6 +410,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
   };
   for (let a = 0; a < live.length; a++) for (let b = a + 1; b < live.length; b++) {
     const A = live[a], B = live[b];
+    if (Math.abs(A.air - B.air) > 0.5) continue; // one jumps over the other
     let dx = B.x - A.x, dz = B.z - A.z;
     const d = Math.hypot(dx, dz);
     if (d >= rad * 2 || d === 0) continue;
@@ -386,8 +442,8 @@ function updatePlayers(dt: number, frozen: boolean): void {
       if (state.mode === 'palloncino' && bl && bl.holder === p.i && p.lift > tune.liftDrift) {
         state.balloon = null; state.balloonGap = tune.balloonGap; killPlayer(p, 'flown'); continue;
       }
-      if (p.carry > 0) { p.carry = 0; events.push({ type: 'washed', p: p.i }); } p.dig = 0;
-      p.sea = tune.seaRespawn; if (state.mode === 'ombra') p.hp -= tune.seaPenalty; p.vx = p.vz = 0; p.dash = 0; p.stun = 0;
+      if (p.carry > 0) { p.carry = 0; events.push({ type: 'bucketLost', p: p.i }); } p.dig = 0; p.swept = 0; p.air = 0; p.vy = 0;
+      p.sea = tune.seaRespawn; if (state.mode === 'ombra') p.hp -= tune.seaPenalty; if (state.mode === 'onde') p.hp -= tune.hpPerScoop; p.vx = p.vz = 0; p.dash = 0; p.stun = 0;
       hooks.sfx('splash'); events.push({ type: 'sea', p: p.i });
       hooks.splash(p);
     }
@@ -512,10 +568,66 @@ function updateCastles(dt: number): void {
     if (!done && Math.hypot(home.x - f.x, home.z - f.z) < tune.castleReach) { pour(by, f.v); done = true; }
     if (!done && u >= 1) {
       if (Math.hypot(f.x, f.z) < tune.arenaRadius - 0.3) state.buckets.push({ x: f.x, z: f.z, v: f.v });
-      else events.push({ type: 'washed', p: f.by });
+      else events.push({ type: 'bucketLost', p: f.by });
       done = true;
     }
     if (done) state.throws.splice(n, 1);
+  }
+}
+// ---- Onde ---------------------------------------------------------------------------------
+/** The jump: the action button lifts a character off the sand; landing on someone stuns them. */
+function updateJump(p: Player, dt: number, press: boolean): void {
+  if (p.air <= 0 && press && p.cool <= 0 && p.stun <= 0 && p.swept <= 0) {
+    p.vy = tune.jumpSpeed; p.air = 0.001; p.cool = tune.jumpCooldown; p.squash = 0.2;
+    hooks.sfx('jump', p.i); events.push({ type: 'jump', p: p.i });
+  }
+  if (p.air <= 0) return;
+  p.vy -= tune.gravity * dt; p.air += p.vy * dt;
+  if (p.air > 0) return;
+  const fall = -p.vy;
+  p.air = 0; p.vy = 0; p.squash = 0.35;
+  if (fall < tune.jumpSpeed * 0.8) return; // the bounce off a stomp never stomps again
+  for (const o of state.players) { // a stomp: whoever is right underneath is flattened
+    if (o === p || !o.alive || o.sea > 0 || o.air > 0.2 || o.stun > 0 || o.swept > 0 || Math.hypot(o.x - p.x, o.z - p.z) > tune.stompReach) continue;
+    o.stun = tune.stompStun; o.squash = 0.6; o.vx *= 0.2; o.vz *= 0.2;
+    const d = Math.hypot(p.x - o.x, p.z - o.z) || 1;
+    p.vy = tune.jumpSpeed * 0.55; p.air = 0.001; p.vx = (p.x - o.x) / d * 3; p.vz = (p.z - o.z) / d * 3; // and the stomper bounces off to the side
+    hooks.sfx('hit'); hooks.fx('hit', p, o); events.push({ type: 'stomp', by: p.i, on: o.i });
+    break;
+  }
+}
+function spawnWave(speed: number): void {
+  const R = tune.arenaRadius, high = rng() < tune.highChance;
+  const ang = rng() * Math.PI * 2;
+  const w: Wave = { ang, kind: high ? 'high' : 'low', off: high ? (rng() * 2 - 1) * R * 0.55 : 0, half: high ? tune.waveBand * (1 + tune.bandGrow * state.phaseT) : 99, s: -(R + tune.waveLead * speed), speed, hit: [], fumble: state.players.filter(p => p.bot && rng() < BOT_LEVEL[settings.bots].miss).map(p => p.i) };
+  state.waves.push(w);
+  hooks.sfx('wave'); events.push({ type: 'wave', kind: w.kind });
+}
+function updateWaves(dt: number): void {
+  const R = tune.arenaRadius, pace = wavePace(state.phaseT, tune);
+  state.waveT -= dt;
+  if (state.waveT <= 0) {
+    state.waveT = pace.every * (0.8 + rng() * 0.4);
+    spawnWave(pace.speed);
+    if (state.phaseT > tune.doubleAfter && rng() < 0.4) spawnWave(pace.speed * 0.9);
+  }
+  for (let n = state.waves.length - 1; n >= 0; n--) {
+    const w = state.waves[n], s0 = w.s;
+    w.s += w.speed * dt;
+    const c = Math.cos(w.ang), sn = Math.sin(w.ang);
+    for (const p of state.players) {
+      if (!p.alive || p.sea > 0 || p.swept > 0 || w.hit.includes(p.i)) continue;
+      if (!waveHits(w, s0, w.s, p.x, p.z, p.air, tune.jumpClear)) continue;
+      if (w.kind === 'high') { // carried along to the sea
+        const along = p.x * c + p.z * sn;
+        p.vx = c * w.speed * 1.25; p.vz = sn * w.speed * 1.25; p.swept = (R + 1 - along) / (w.speed * 1.25) + 0.1; p.air = 0; p.vy = 0;
+      } else { // a low wave drags you a stretch: near the rim, into the sea
+        p.vx = c * w.speed; p.vz = sn * w.speed; p.swept = tune.lowDrag / w.speed; p.stun = tune.lowStun;
+      }
+      p.squash = 0.5; p.dash = 0; w.hit.push(p.i);
+      hooks.sfx('splash'); events.push({ type: 'swamped', p: p.i, kind: w.kind });
+    }
+    if (w.s > R + 4) state.waves.splice(n, 1);
   }
 }
 function updateMelt(dt: number): void {
@@ -570,7 +682,8 @@ export function updateRound(dt: number): MatchEnd {
       }
       return null;
     }
-    if (state.mode === 'ombra') { updateShades(dt); updatePlayers(dt, false); updateMelt(dt); }
+    if (state.mode === 'onde') { updateWaves(dt); updatePlayers(dt, false); }
+    else if (state.mode === 'ombra') { updateShades(dt); updatePlayers(dt, false); updateMelt(dt); }
     else { updateBalloon(dt); updatePlayers(dt, false); }
     const alive = ps.filter(p => p.alive);
     const w = roundWinner(alive, before);

@@ -47,9 +47,11 @@ export interface Player {
   carry: number;
   /** Castelli: time left digging at someone's castle, s (0 = not digging), and whose. */
   dig: number; digOn: number;
+  /** Onde: height off the sand and vertical speed (a jump); s left being carried off by a high wave. */
+  air: number; vy: number; swept: number;
 }
 
-export type OutReason = 'melted' | 'popped' | 'flown';
+export type OutReason = 'melted' | 'popped' | 'flown' | 'washed';
 
 /** What every shade has once its shape is worked out: centre, radii, and where it will be. */
 interface ShadeShape { cx: number; cz: number; rx: number; rz: number; px: number; pz: number }
@@ -67,7 +69,12 @@ export type Shade = Cloud | Umbrella;
 export interface Drip { x: number; z: number; r: number; c: number; t: number }
 
 /** Which minigame a round plays. */
-export type Mode = 'ombra' | 'palloncino' | 'castelli';
+export type Mode = 'ombra' | 'palloncino' | 'castelli' | 'onde';
+
+/** Onde: a wave crossing the island along (cos ang, sin ang). s is its front, measured along
+ *  that line from the middle; a low one spans everything and is jumped, a high one covers the
+ *  strip within `half` of `off` (measured across) and must be dodged. */
+export interface Wave { ang: number; kind: 'low' | 'high'; off: number; half: number; s: number; speed: number; /** Who it already hit: once each. */ hit: number[]; /** Bots that will not see this one coming. */ fumble: number[] }
 
 /** Castelli: each seat's sand castle, built a level per bucket. at is when it last changed. */
 export interface Castle { x: number; z: number; lvl: number; at: number }
@@ -109,6 +116,9 @@ export interface State {
   buckets: Bucket[];
   throws: Throw[];
   bucketT: number;
+  /** Onde: the waves out there, and s until the next one. */
+  waves: Wave[];
+  waveT: number;
   phaseT: number;
   round: number;
   players: Player[];
@@ -126,11 +136,11 @@ export interface State {
 
 export interface GameEvent { type: string; [k: string]: unknown }
 
-export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw';
+export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw' | 'jump' | 'wave';
 /** Moments the view and sound dress up: a shove's dash, a landed hit, a gelato melted away. */
 export type FxName = 'shove' | 'hit' | 'melted' | 'pop' | 'pass' | 'pour' | 'dig' | 'drop';
 
 /** What the options menu sets. */
-export type Games = 'alternati' | 'ombra' | 'palloncino' | 'castelli';
+export type Games = 'alternati' | 'ombra' | 'palloncino' | 'castelli' | 'onde';
 export type BotLevel = 'facili' | 'normali' | 'tosti';
 export interface Settings { wins: number; games: Games; bots: BotLevel; volume: number }

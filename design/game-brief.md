@@ -60,6 +60,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Movimento da giocattolo morbido per tutto il cast: la parte alta segue a molla, saltello a ogni passo, respiro da fermi
 - [x] Arti animati per i personaggi a forme (granchio, pinguino, paperella, polpo, cocco): passi, chele, ali, tentacoli e gesti per spinta, vittoria, stordimento, secchiello, scavo *(you said: "molto meglio, bravissimo")*
 - [x] Arti per i modelli Hunyuan (gelato: braccine e piedini; coccodrillo: braccia, gambe e coda) con uno scheletro fatto nel codice dalla sagoma del modello *(you said: "va bene cosi grazie mille")*
+- [x] Quarto minigioco: Onde (tasto azione = salto; basse si saltano, alte si scansano dalla striscia blu, atterrare sugli altri li schiaccia; 3 palline, l'ultimo sull'isola vince); le onde salgono sulla riva seguendo il bordo *(you said: "onde mi piace tantissimo")*
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
@@ -74,7 +75,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 | 1 | Isola | Ombra contesa ✅ | resistere: stare all'ombra |
 | 2 | Isola | Palloncino ✅ | patata bollente |
 | 3 | Isola | Castelli di sabbia ✅ | a squadre: raccogliere e consegnare, rubare agli altri |
-| 4 | Isola | Onde | saltare e schivare |
+| 4 | Isola | Onde ✅ | saltare e schivare: basse si saltano, alte si scansano, atterrare sugli altri li stordisce |
 | 5 | Foresta | Fiume in canoa | guidare: correnti, tronchi, speronate |
 | 6 | Foresta | Gufo ladro | mirare e lanciare: pigne contro chi tiene il bottino |
 | 7 | Foresta | Lucciole | al buio: vedi solo vicino alla tua lanterna |
@@ -89,7 +90,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 **Ordine di costruzione** (un punto a sessione, poi si gioca):
 1. Castelli di sabbia
 2. Onde
-3. Menu dei mondi e Avventura
+3. Il Pontile al posto del menu: una piazzetta sull'acqua da girare coi personaggi, una cabina da spiaggia per minigioco con zerbino (si parte quando tutti gli umani sono sullo stesso zerbino), cabine bloccate con le assi, barchetta per il mondo dopo, bacheca dei trofei; Avventura = la sfida del mondo, Partita libera = la cabina che vuoi *(you said: "e se invece di un menù facessimo una selezione alla crash bash? non proprio uguale" · "vai così")*
 4. Arena della Foresta
 5. I 4 minigiochi della Foresta
 6. Arena della Neve e i suoi 4 minigiochi

@@ -82,7 +82,26 @@
 - `botDigWill`: bots dig the leader's castle when it is this share as far as the nearest bucket
 - `teamIntroTime`: s the Castelli intro stays up, long enough to read who plays with whom
 
-## Soft-toy motion (looks only: never gameplay)
+## Onde
+- `jumpSpeed`: units/s straight up when jumping
+- `gravity`: units/s² pulling a jump back down (jumpSpeed²/2·gravity is its height)
+- `jumpCooldown`: s from one jump to the next
+- `jumpClear`: units off the sand that clear a low wave
+- `stompReach`: units from someone's middle that a landing still flattens them
+- `stompStun`: s stunned by someone landing on you
+- `waveFirst`: s to the round's first wave
+- `waveEvery`: s between waves at the start; it shrinks by `waveRamp` each second down to `waveEveryMin`
+- `waveSpeed`: units/s a wave moves at the start (+2% a second)
+- `waveLead`: s a wave is out at sea, in sight, before it reaches the island
+- `waveBand`: units, half the width of a high wave's strip
+- `highChance`: share of waves that are high
+- `doubleAfter`: s into the round from when two waves may come at once
+- `lowDrag`: units a low wave drags you before you can move again (near the rim, that is the sea)
+- `lowStun`: s stunned by a low wave
+- `bandGrow`: share a high wave's strip widens each second of the round
+- `botReact`: s before a wave arrives that a normal bot starts to react (easy ones later, tough ones sooner)
+- `botJumpLead`: s before a low wave arrives that a bot jumps
+ (looks only: never gameplay)
 - `jellyLean`: units of lean at the top per unit/s² of acceleration: starting tips it back, stopping throws it forward
 - `jellyStiff`: 1/s² spring stiffness: higher wobbles faster
 - `jellyDamp`: 1/s damping: lower wobbles longer

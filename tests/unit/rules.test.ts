@@ -1,7 +1,7 @@
 // Vitest: the rules in src/game/, run in Node with no browser. Values come from data/config.json.
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { STEP, balloonRoundIndex, castleWinner, matchWinner, teamsByStanding, heat, modeFor, inShade, makeRng, meltPerSecond, roundWinner, scoopCount, shadeScale, trailing } from '../../src/game/rules';
+import { STEP, balloonRoundIndex, castleWinner, matchWinner, teamsByStanding, wavePace, waveHits, heat, modeFor, inShade, makeRng, meltPerSecond, roundWinner, scoopCount, shadeScale, trailing } from '../../src/game/rules';
 import * as sim from '../../src/game/sim';
 import type { Cloud } from '../../src/game/types';
 
@@ -86,6 +86,32 @@ describe('the match', () => {
     expect(castleWinner([{ lvl: 2, at: 5 }, { lvl: 4, at: 30 }, { lvl: 4, at: 12 }, { lvl: 0, at: 0 }])).toBe(2);
     expect(castleWinner([{ lvl: 1, at: 3 }, { lvl: 0, at: 0 }])).toBe(0);
   });
+  it('a low wave is jumped, a high one only hits inside its strip', () => {
+    const low = { ang: 0, kind: 'low' as const, off: 0, half: 0 }, high = { ang: 0, kind: 'high' as const, off: 2, half: 1 };
+    expect(waveHits(low, 0.9, 1.1, 1, 5, 0, 0.4)).toBe(true);   // on the sand: hit
+    expect(waveHits(low, 0.9, 1.1, 1, 5, 0.8, 0.4)).toBe(false); // in the air: it passes under
+    expect(waveHits(low, 1.1, 1.3, 1, 5, 0, 0.4)).toBe(false);   // the front already went by
+    expect(waveHits(high, 0.9, 1.1, 1, 2.5, 3, 0.4)).toBe(true); // in the strip, even mid-jump
+    expect(waveHits(high, 0.9, 1.1, 1, -1, 0, 0.4)).toBe(false); // outside the strip
+  });
+  it('waves come faster and closer together as the round goes on', () => {
+    const t = { waveEvery: 3, waveEveryMin: 1.2, waveRamp: 0.03, waveSpeed: 5 };
+    expect(wavePace(0, t).every).toBe(3);
+    expect(wavePace(100, t).every).toBe(1.2);
+    expect(wavePace(50, t).speed).toBeGreaterThan(wavePace(0, t).speed);
+  });
+  it('four bots play an Onde round: they jump, some get washed off, and one is left', () => {
+    sim.seats.fill(null); sim.settings.games = 'onde'; sim.reset(5); sim.startMatch(); sim.events.length = 0;
+    expect(sim.state.mode).toBe('onde');
+    let n = 0;
+    while (sim.state.phase !== 'win' && n < 60 * 100) { sim.updateRound(STEP); n++; }
+    sim.settings.games = 'alternati';
+    const kinds = sim.events.map(e => e.type);
+    expect(sim.state.phase).toBe('win');
+    expect(kinds).toContain('jump');
+    expect(kinds).toContain('wave');
+    expect(kinds.filter(k => k === 'washed').length).toBe(3);
+  });
   it('teams pair the leader with the last, second with third', () => {
     expect(teamsByStanding([2, 0, 1, 1], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);
     expect(teamsByStanding([0, 3, 1, 2], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);
@@ -114,9 +140,9 @@ describe('the match', () => {
     expect(sim.state.players.filter(p => p.wins === 1).length).toBe(2);
   });
   it('rounds take the three minigames in turn, starting with the shade', () => {
-    expect([1, 2, 3, 4].map(r => modeFor(r, 'alternati'))).toEqual(['ombra', 'palloncino', 'castelli', 'ombra']);
+    expect([1, 2, 3, 4, 5].map(r => modeFor(r, 'alternati'))).toEqual(['ombra', 'palloncino', 'castelli', 'onde', 'ombra']);
     expect(modeFor(2, 'ombra')).toBe('ombra');
-    expect(balloonRoundIndex(5, 'alternati')).toBe(2);
+    expect(balloonRoundIndex(6, 'alternati')).toBe(2);
   });
   it('four bots play a Palloncino round: the balloon gets passed, and it ends with one left', () => {
     sim.seats.fill(null); sim.settings.games = 'palloncino'; sim.reset(7); sim.startMatch(); sim.events.length = 0;

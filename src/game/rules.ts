@@ -64,7 +64,7 @@ export function roundWinner(alive: readonly { i: number }[], before: readonly { 
 }
 
 /** The minigames in the order 'alternati' takes them. */
-export const ROTATION: readonly Mode[] = ['ombra', 'palloncino', 'castelli'];
+export const ROTATION: readonly Mode[] = ['ombra', 'palloncino', 'castelli', 'onde'];
 
 /** Which minigame a round plays: in turn they start with Ombra contesa. */
 export function modeFor(round: number, games: Games): Mode {
@@ -77,6 +77,21 @@ export function balloonRoundIndex(round: number, games: Games): number {
   let n = 0;
   for (let r = 1; r <= round; r++) if (modeFor(r, games) === 'palloncino') n++;
   return n;
+}
+
+export interface WaveTune { waveEvery: number; waveEveryMin: number; waveRamp: number; waveSpeed: number }
+/** Onde: seconds between waves and their speed (+2% a second), both pressing harder as the round goes on. */
+export function wavePace(phaseT: number, t: WaveTune): { every: number; speed: number } {
+  return { every: Math.max(t.waveEveryMin, t.waveEvery - t.waveRamp * phaseT), speed: t.waveSpeed * (1 + 0.02 * phaseT) };
+}
+
+/** Onde: does the wave's front cross this point between s0 and s1, and is the point in its path?
+ *  A low wave misses whoever is up in the air above `clear`. */
+export function waveHits(w: { ang: number; kind: 'low' | 'high'; off: number; half: number }, s0: number, s1: number, x: number, z: number, air: number, clear: number): boolean {
+  const along = x * Math.cos(w.ang) + z * Math.sin(w.ang), across = -x * Math.sin(w.ang) + z * Math.cos(w.ang);
+  if (!(along > s0 && along <= s1)) return false;
+  if (w.kind === 'high') return Math.abs(across - w.off) <= w.half;
+  return air < clear;
 }
 
 /** Castelli's teams: first with last against second with third by wins, so whoever trails
@@ -107,9 +122,9 @@ export function castleWinner(castles: readonly { lvl: number; at: number }[]): n
   return best;
 }
 
-/** Bot settings: how often they think, how wide they aim, how far they shove. */
+/** Bot settings: how often they think, how wide they aim, how far they shove, how often they miss a wave. */
 export const BOT_LEVEL = {
-  facili: { think: 1.8, aim: 2, range: 0.8 },
-  normali: { think: 1, aim: 1, range: 1 },
-  tosti: { think: 0.6, aim: 0.5, range: 1.15 },
+  facili: { think: 1.8, aim: 2, range: 0.8, miss: 0.4 },
+  normali: { think: 1, aim: 1, range: 1, miss: 0.22 },
+  tosti: { think: 0.6, aim: 0.5, range: 1.15, miss: 0.1 },
 } as const;

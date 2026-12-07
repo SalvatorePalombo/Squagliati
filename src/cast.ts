@@ -20,7 +20,7 @@ export interface CharView {
 }
 
 /** What a character is doing, for its limbs. */
-export type Act = 'walk' | 'shove' | 'win' | 'stun' | 'carry' | 'dig' | 'down';
+export type Act = 'walk' | 'shove' | 'win' | 'stun' | 'carry' | 'dig' | 'down' | 'jump';
 /** The pose its limbs follow: phase is the step cycle (one hop per half turn), run 0..1. */
 export interface Pose { t: number; dt: number; phase: number; run: number; act: Act }
 
@@ -46,6 +46,7 @@ function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] 
     case 'carry': return [f * 0.15, hang ? o * 2.5 : -o * 0.45];
     case 'dig': return [f * (0.9 + 0.5 * Math.sin(t * 18 + side)), 0];
     case 'down': return [0, o * 1.2];
+    case 'jump': return [f * -0.2, o * amp * 1.3];
     default: { // walking: arms swing against the legs; standing they sway a little
       const sw = Math.sin(p.phase + side + Math.PI);
       return [f * 0.45 * p.run * sw, o * (0.08 + 0.06 * Math.sin(t * 2.6 + side) * (1 - p.run) + 0.2 * p.run * Math.max(0, sw))];
@@ -56,6 +57,7 @@ function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] 
 function legSwing(p: Pose, offset: number): number {
   if (p.act === 'stun') return 0.35 * Math.sin(p.t * 22 + offset);
   if (p.act === 'win') return 0.3 * Math.sin(p.t * 16 + offset);
+  if (p.act === 'jump') return 0.35 * Math.sin(offset);
   return 0.55 * p.run * Math.sin(p.phase + offset);
 }
 

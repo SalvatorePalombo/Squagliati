@@ -66,6 +66,14 @@ export function balloonIcon(x: number, y: number, r: number): void {
   ctx.beginPath(); ctx.ellipse(x, y, r * 0.85, r * 1.05, 0, 0, Math.PI * 2); ctx.fillStyle = '#ff4f6d'; ctx.fill();
   ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.4, r * 0.18, r * 0.3, -0.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fill();
 }
+/** A curling wave, for the HUD. */
+export function waveIcon(x: number, y: number, r: number): void {
+  ctx.beginPath(); ctx.moveTo(x - r * 1.3, y + r * 0.7);
+  ctx.quadraticCurveTo(x - r * 0.6, y - r * 1.1, x + r * 0.5, y - r * 0.6);
+  ctx.quadraticCurveTo(x - r * 0.1, y - r * 0.2, x + r * 0.2, y + r * 0.2);
+  ctx.quadraticCurveTo(x + r * 0.8, y + r * 0.7, x + r * 1.3, y + r * 0.7); ctx.closePath();
+  ctx.fillStyle = '#4cc6ff'; ctx.fill(); ctx.strokeStyle = '#fff7e8'; ctx.lineWidth = 1.5; ctx.stroke();
+}
 /** A little beach bucket with sand heaped in it, for the HUD. */
 export function bucketIcon(x: number, y: number, r: number, color: string): void {
   ctx.beginPath(); ctx.ellipse(x, y - r * 0.55, r * 0.95, r * 0.45, 0, Math.PI, 0); ctx.fillStyle = '#e9ad48'; ctx.fill();
