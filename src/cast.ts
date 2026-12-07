@@ -240,27 +240,99 @@ function loadModel(b64: string): Promise<THREE.Object3D> {
   }
   return p;
 }
-/** A character from a model file: scaled to `height`, on soft vinyl, its texture optionally recoloured. */
-function modelChar(kind: CharKind, b64: string, fileHeight: number, height: number, recolor?: (t: THREE.Texture) => THREE.Texture): CharView {
+/** Where a model's limbs are, in its own units: x to its left, y up, z forward (the file's
+ *  node turn baked in). Each bone hangs from its joint; `weigh` gives a point's bone and how much
+ *  that bone moves it (0..1, the rest goes with the body), soft at the joints so nothing tears. */
+interface ModelRig {
+  bones: { name: 'armL' | 'armR' | 'legL' | 'legR' | 'tail'; at: [number, number, number] }[];
+  weigh(x: number, y: number, z: number): [number, number];
+}
+/** 0 below a, 1 above b, smooth between (a > b turns it round). */
+const ss = (a: number, b: number, v: number): number => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const skinned = new WeakMap<THREE.Object3D, THREE.BufferGeometry>();
+/** The model's one mesh as a geometry with skin weights for the rig, made once per model. */
+function skinGeometry(src: THREE.Object3D, rig: ModelRig): THREE.BufferGeometry {
+  const done = skinned.get(src); if (done) return done;
+  let mesh: THREE.Mesh | null = null;
+  src.updateMatrixWorld(true);
+  src.traverse(o => { if (!mesh && (o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh; });
+  const m = mesh as unknown as THREE.Mesh;
+  const geo = m.geometry.clone(); geo.applyMatrix4(m.matrixWorld); // the file stands its model up with a turn: bake it in
+  const pos = geo.attributes.position, n = pos.count;
+  const idx = new Uint16Array(n * 4), wt = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const [b, w] = rig.weigh(pos.getX(i), pos.getY(i), pos.getZ(i));
+    idx[i * 4] = b; wt[i * 4] = w; wt[i * 4 + 1] = 1 - w; // the rest of the weight stays on the body (bone 0)
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
+  skinned.set(src, geo);
+  return geo;
+}
+/** A character from a model file: scaled to `height`, on soft vinyl, its texture optionally
+ *  recoloured; with a rig, its arms, legs and tail move like the built characters' limbs. */
+function modelChar(kind: CharKind, b64: string, fileHeight: number, height: number, recolor?: (t: THREE.Texture) => THREE.Texture, rigSpec?: ModelRig): CharView {
   const root = new THREE.Group();
   const view: CharView = { kind, root, skin: lam(0xffffff), height };
   loadModel(b64).then(src => {
-    const model = src.clone(true);
-    model.traverse(o => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      // keep only the painted colours, on the same soft vinyl as the rest of the cast: the file's
-      // metal, roughness and bump maps darken it with no environment to reflect
-      const orig = (m.material as THREE.MeshStandardMaterial).map;
-      if (orig) orig.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.MeshStandardMaterial({ map: orig ? (recolor ? recolor(orig) : orig) : null, roughness: 0.5, metalness: 0 });
-      m.material = mat; view.skin = mat;
-    });
+    let orig: THREE.Texture | null = null;
+    src.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !orig) orig = (m.material as THREE.MeshStandardMaterial).map; });
+    const map = orig as THREE.Texture | null;
+    if (map) map.colorSpace = THREE.SRGBColorSpace;
+    // keep only the painted colours, on the same soft vinyl as the rest of the cast: the file's
+    // metal, roughness and bump maps darken it with no environment to reflect
+    const mat = new THREE.MeshStandardMaterial({ map: map ? (recolor ? recolor(map) : map) : null, roughness: 0.5, metalness: 0 });
+    view.skin = mat;
+    let model: THREE.Object3D;
+    if (rigSpec) {
+      const geo = skinGeometry(src, rigSpec), body = new THREE.Bone();
+      const bones = rigSpec.bones.map(b => { const bone = new THREE.Bone(); bone.position.set(...b.at); body.add(bone); return bone; });
+      const sk = new THREE.SkinnedMesh(geo, mat); sk.frustumCulled = false;
+      sk.add(body); sk.bind(new THREE.Skeleton([body, ...bones]));
+      model = sk;
+      const by = (n: string): THREE.Bone | undefined => bones[rigSpec.bones.findIndex(b => b.name === n)];
+      const arms = [by('armL'), by('armR')], legs = [by('legL'), by('legR')], tail = by('tail');
+      view.rig = (p: Pose): void => {
+        const k = easeK(p);
+        arms.forEach((a, i) => { if (!a) return; const [rx, rz] = armPose(p, i ? -1 : 1, true); ease(a, rx, rz, k); });
+        legs.forEach((l, i) => { if (l) ease(l, legSwing(p, i * Math.PI), 0, k); });
+        if (tail) tail.rotation.y = Math.sin(p.t * (p.act === 'win' ? 14 : 4) + 0.5) * (0.18 + 0.3 * p.run) + (p.act === 'stun' ? Math.sin(p.t * 25) * 0.3 : 0);
+      };
+    } else {
+      model = src.clone(true);
+      model.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = mat; });
+    }
     model.scale.setScalar(height / fileHeight);
     root.add(model);
   }).catch(e => { console.error(`The ${kind} model did not load`, e); });
   return view;
 }
+
+/** The gelato's limbs: little arms down the sides of the cone, two stubby feet under it. The
+ *  cone narrows downward, so an arm is what lies past the cone's edge at that height. */
+const GELATO_RIG: ModelRig = {
+  bones: [{ name: 'armL', at: [0.24, 0.44, 0] }, { name: 'armR', at: [-0.24, 0.44, 0] }, { name: 'legL', at: [0.07, 0.11, 0] }, { name: 'legR', at: [-0.07, 0.11, 0] }],
+  weigh(x, y) {
+    const cone = 0.13 + 0.2 * y, arm = ss(cone + 0.01, cone + 0.05, Math.abs(x)) * ss(0.46, 0.4, y) * ss(0.04, 0.08, y);
+    if (arm > 0) return [x > 0 ? 1 : 2, arm];
+    const foot = ss(0.12, 0.08, y);
+    return foot > 0 ? [x > 0 ? 3 : 4, foot] : [0, 0];
+  },
+};
+/** The crocodile's limbs: arms out from the shoulders, legs under the belly, a tail behind. */
+const COCCODRILLO_RIG: ModelRig = {
+  bones: [{ name: 'armL', at: [0.21, 0.5, 0] }, { name: 'armR', at: [-0.21, 0.5, 0] }, { name: 'legL', at: [0.09, 0.3, 0] }, { name: 'legR', at: [-0.09, 0.3, 0] }, { name: 'tail', at: [0, 0.32, -0.18] }],
+  weigh(x, y, z) {
+    const ax = Math.abs(x);
+    const arm = ss(0.19, 0.23, ax) * ss(0.56, 0.5, y) * ss(0.1, 0.15, y);
+    if (arm > 0) return [x > 0 ? 1 : 2, arm];
+    const tail = ss(-0.16, -0.26, z) * ss(0.5, 0.42, y);
+    if (tail > 0) return [5, tail];
+    const leg = ss(0.32, 0.24, y) * ss(-0.24, -0.16, z);
+    return leg > 0 ? [x > 0 ? 3 : 4, leg] : [0, 0];
+  },
+};
+
 // One model, four flavours: the pink of the painted texture is turned to the seat's colour, pixel
 // by pixel, keeping the shading Hunyuan painted. The cone and the eyes are left alone: the pink
 // sits at hue 350-8 degrees, the biscuit at 24-30, and the change fades out between 8 and 16.
@@ -300,7 +372,7 @@ function hdMapFor(seat: number, src: THREE.Texture): THREE.Texture {
   hdMaps.set(seat, t);
   return t;
 }
-const gelato = (seat: number): CharView => modelChar('gelato', gelatoData, 1.166, 1.95, t => hdMapFor(seat, t));
+const gelato = (seat: number): CharView => modelChar('gelato', gelatoData, 1.166, 1.95, t => hdMapFor(seat, t), GELATO_RIG);
 /** A copy of a texture with livelier colours: Hunyuan bakes some shade into its paint, which reads dull. */
 const vividMaps = new Map<THREE.Texture, THREE.Texture>();
 function vivid(src: THREE.Texture, sat: number, val: number): THREE.Texture {
@@ -322,7 +394,7 @@ function vivid(src: THREE.Texture, sat: number, val: number): THREE.Texture {
   return t;
 }
 /** The crocodile of the key art: green, upright, sunglasses and a straw hat. Always green. */
-const coccodrillo = (): CharView => modelChar('coccodrillo', coccodrilloData, 1.126, 1.6, t => vivid(t, 1.3, 1.08));
+const coccodrillo = (): CharView => modelChar('coccodrillo', coccodrilloData, 1.126, 1.6, t => vivid(t, 1.3, 1.08), COCCODRILLO_RIG);
 
 const BUILD: Record<CharKind, (seat: number) => CharView> = { gelato, granchio, coccodrillo, pinguino, cocco, paperella, polpo };
 /** One of every character for a seat; the seat shows the one its player picked. */
