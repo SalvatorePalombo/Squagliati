@@ -66,6 +66,13 @@ export function balloonIcon(x: number, y: number, r: number): void {
   ctx.beginPath(); ctx.ellipse(x, y, r * 0.85, r * 1.05, 0, 0, Math.PI * 2); ctx.fillStyle = '#ff4f6d'; ctx.fill();
   ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.4, r * 0.18, r * 0.3, -0.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fill();
 }
+/** A little beach bucket with sand heaped in it, for the HUD. */
+export function bucketIcon(x: number, y: number, r: number, color: string): void {
+  ctx.beginPath(); ctx.ellipse(x, y - r * 0.55, r * 0.95, r * 0.45, 0, Math.PI, 0); ctx.fillStyle = '#e9ad48'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - r, y - r * 0.55); ctx.lineTo(x + r, y - r * 0.55); ctx.lineTo(x + r * 0.7, y + r); ctx.lineTo(x - r * 0.7, y + r); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y - r * 0.55, r * 1.05, Math.PI * 1.1, Math.PI * 1.9); ctx.strokeStyle = '#fff7e8'; ctx.lineWidth = 1.5; ctx.stroke();
+}
 export function sun2d(x: number, y: number, r: number, heat: number): void {
   ctx.save(); ctx.translate(x, y);
   for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = heat > 1.25 ? '#ff7a2f' : '#ffb52e'; ctx.beginPath(); ctx.moveTo(r * 0.9, -r * 0.18); ctx.lineTo(r * 1.5, 0); ctx.lineTo(r * 0.9, r * 0.18); ctx.fill(); }

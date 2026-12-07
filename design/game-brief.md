@@ -56,6 +56,40 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Look dalla key art di Gemini: isola giocattolo gialla con bordo spesso, mare turchese con alone chiaro, onde stilizzate, nuvola gonfia, ombrellone a spicchi, stelle marine e conchiglie
 - [x] Gelato: modello Hunyuan 3D dalla concept art di Gemini, ricolorato per giocatore (fragola, menta, limone, mirtillo); al sole si affloscia. Il gelato costruito a forme è stato tolto *(you said: "cancella il tuo gelato lascia solo questo di hunyuan")*
 - [x] Granchio blu con occhiali da sole; nuovo Coccodrillo con cappello di paglia (7 personaggi)
+- [x] Terzo minigioco: Castelli di sabbia a squadre (2 contro 2 dalla classifica, secchielli al centro, lancia o scava il castello avversario), i round girano sui tre giochi *(you said: "e se invece lo rendessimo a squadre?")*
+
+## Mondi
+*(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
+
+**Struttura:** due modi di giocare. In *Avventura* si gioca un mondo alla volta e vincendolo si sblocca il successivo. In *Partita libera* si sceglie tra i minigiochi già sbloccati.
+**Cast:** gli stessi 7 personaggi in tutti i mondi. Ogni mondo aggiunge 2 personaggi del posto, che si sbloccano vincendo quel mondo.
+**Il gelato** soffre il sole sull'Isola, nella Foresta soffre meno, sulla Neve è al suo meglio.
+**Regola della varietà:** ogni minigioco deve avere un modo di giocare che nessun altro ha.
+
+| # | Mondo | Minigioco | Modo di giocare |
+|---|---|---|---|
+| 1 | Isola | Ombra contesa ✅ | resistere: stare all'ombra |
+| 2 | Isola | Palloncino ✅ | patata bollente |
+| 3 | Isola | Castelli di sabbia ✅ | a squadre: raccogliere e consegnare, rubare agli altri |
+| 4 | Isola | Onde | saltare e schivare |
+| 5 | Foresta | Fiume in canoa | guidare: correnti, tronchi, speronate |
+| 6 | Foresta | Gufo ladro | mirare e lanciare: pigne contro chi tiene il bottino |
+| 7 | Foresta | Lucciole | al buio: vedi solo vicino alla tua lanterna |
+| 8 | Foresta | Picchio | ritmo e memoria: ripeti i colpi del picchio |
+| 9 | Neve | Palle di neve | spingere una palla che cresce rotolando e travolgere gli altri |
+| 10 | Neve | Slittino | corsa in discesa a ostacoli |
+| 11 | Neve | Curling | precisione: lanciarsi sul ghiaccio verso il bersaglio |
+| 12 | Neve | Pesca nel ghiaccio | tempismo: tirare su il pesce al momento giusto |
+
+**Personaggi del posto:** Foresta → Riccio, Scoiattolo · Neve → Orsetto polare, Cucciolo di yeti *(provisional)*
+
+**Ordine di costruzione** (un punto a sessione, poi si gioca):
+1. Castelli di sabbia
+2. Onde
+3. Menu dei mondi e Avventura
+4. Arena della Foresta
+5. I 4 minigiochi della Foresta
+6. Arena della Neve e i suoi 4 minigiochi
 
 ## Keep
 - il gioco così com'è, nessun momento in particolare *(you said: "Mi piace")*
@@ -65,7 +99,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 
 ## Out of scope
 - Partite online con amici su altre macchine: needs a server
-- Un tabellone con decine di minigiochi: grow it (ora 2 minigiochi a round alternati)
+- Un tabellone di gioco: il piano sono 12 minigiochi in 3 mondi (vedi Mondi), senza tabellone
 - Cappelli e costumi da sbloccare: change it after play
 
 ## Build order

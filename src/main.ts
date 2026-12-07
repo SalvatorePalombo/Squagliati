@@ -5,24 +5,24 @@ import { CONFIG, tune } from './config';
 import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
-import { H, W, arrow2d, balloonIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { H, W, arrow2d, balloonIcon, bucketIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
 import { charTop, closeCamera, fx, render3d, sizeRenderer, splashAt, toScreen } from './world';
-import { CHARS, PCSS } from './game/palette';
+import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
 import type { BotLevel, Ctrl, Games } from './game/types';
 
 const TITLE = 'Squagliati';
 const CONTROLS = [
-  'G1: WASD per muoversi, Spazio per spingere',
-  'G2: frecce per muoversi, Invio per spingere',
+  'G1: WASD per muoversi, Spazio per l\'azione (spingi, lancia, scava)',
+  'G2: frecce per muoversi, Invio per l\'azione',
   'G3 e G4: gamepad, levetta e tasto A',
   'P: pausa · M: audio · F: schermo intero · O: opzioni',
 ];
 
 // ---- Options: kept in this browser only ------------------------------------------------------
-const GAMES: Games[] = ['alternati', 'ombra', 'palloncino'];
-const GAMES_NAME: Record<Games, string> = { alternati: 'Alternati', ombra: 'Solo Ombra contesa', palloncino: 'Solo Palloncino' };
+const GAMES: Games[] = ['alternati', 'ombra', 'palloncino', 'castelli'];
+const GAMES_NAME: Record<Games, string> = { alternati: 'Tutti a turno', ombra: 'Solo Ombra contesa', palloncino: 'Solo Palloncino', castelli: 'Solo Castelli di sabbia' };
 const BOTS: BotLevel[] = ['facili', 'normali', 'tosti'];
 const BOTS_NAME: Record<BotLevel, string> = { facili: 'Facili', normali: 'Normali', tosti: 'Tosti' };
 const SAVE_KEY = 'squagliati.settings';
@@ -70,6 +70,17 @@ function drawLabels(): void {
     if (!p.alive) text(p.out === 'popped' ? 'scoppiato!' : p.char === 'gelato' ? 'squagliato' : 'cotto!', sx, sy + 16, 16, '#fff', 'center', 'rgba(40,20,10,.8)');
   }
 }
+/** Castelli: each team castle's height floats above it, in the team's colour. */
+function drawCastleLabels(): void {
+  const st = sim.state;
+  if (st.mode !== 'castelli') return;
+  st.castles.forEach((c, i) => {
+    const [sx, sy] = toScreen(c.x, 0, c.z + 1.25);
+    rrect(sx - 30, sy - 4, 60, 32, 10, 'rgba(40,20,10,.8)', TCSS[i]);
+    text(`${c.lvl}`, sx, sy + 12, 22, TCSS[i]);
+  });
+}
+const MODE_NAME = { ombra: 'Ombra contesa', palloncino: 'Palloncino', castelli: 'Castelli di sabbia' } as const;
 function drawHud(): void {
   // the four cards need 1240 logical px: on a narrower screen the card row scales down to fit
   const k = Math.min(1, W / 1240), HW = W / k;
@@ -83,7 +94,12 @@ function drawHud(): void {
     for (let k = 0; k < sim.settings.wins; k++) star2d(x + cw - 22 - (sim.settings.wins - 1 - k) * 26, y + 21, 10, k < p.wins ? '#ffd23f' : 'rgba(255,255,255,.18)');
     const hps = tune.hpPerScoop, n = Math.ceil(p.hpMax / hps);
     const bl = st.balloon, holds = st.mode === 'palloncino' && bl && bl.holder === p.i && p.alive;
-    if (st.mode === 'palloncino') {
+    if (st.mode === 'castelli') { // the team, and the bucket in hand (x2 for stolen sand)
+      const t = st.teams[i] ?? 0;
+      rrect(x + 28, y + 36, 128, 22, 8, TCSS[t]);
+      text(TNAME[t].replace('Squadra ', 'Sq. '), x + 92, y + 47, 15, '#2b1a12');
+      if (p.carry > 0) { bucketIcon(x + 170, y + 46, 10, PCSS[i]); if (p.carry > 1) text('x2', x + 184, y + 47, 14, '#ffd23f', 'left'); }
+    } else if (st.mode === 'palloncino') {
       if (holds) { // the balloon and how high it has lifted them
         balloonIcon(x + 38, y + 44, 10);
         rrect(x + 58, y + 40, 120, 12, 6, 'rgba(255,255,255,.15)');
@@ -95,7 +111,9 @@ function drawHud(): void {
       if (f > 0) rrect(x + 30 + k * 34, y + 40, Math.max(8, 30 * f), 12, 5, PCSS[i]);
     }
     const out = p.out === 'popped' ? 'scoppiato' : p.out === 'flown' ? 'volato via' : p.char === 'gelato' ? 'sciolto' : 'cotto';
-    const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : st.mode === 'palloncino'
+    const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : st.mode === 'castelli'
+      ? (p.dig > 0 ? 'scava…' : p.carry > 0 ? 'portalo!' : p.stun > 0 ? 'bonk!' : '')
+      : st.mode === 'palloncino'
       ? (holds ? 'passalo!' : bl && bl.lastFrom === p.i && bl.immune > 0 ? 'al sicuro' : '')
       : p.inShade ? 'all\'ombra' : (st.phase === 'fight' ? 'al sole!' : '');
     text(status, x + cw - 14, y + 46, 16, p.inShade || (st.mode === 'palloncino' && !holds) ? '#9fc4ff' : '#ffb36b', 'right');
@@ -106,12 +124,22 @@ function drawHud(): void {
   });
   ctx.restore();
   rrect(W / 2 - 175, H - 50, 350, 38, 12, 'rgba(48,24,12,.6)');
-  if (st.mode === 'ombra') sun2d(W / 2 - 148, H - 31, 11, st.heat || 1); else balloonIcon(W / 2 - 148, H - 33, 10);
-  text(`Round ${st.round} · ${st.mode === 'ombra' ? 'Ombra contesa' : 'Palloncino'}`, W / 2 + 14, H - 31, 19, '#fff7e8');
+  if (st.mode === 'ombra') sun2d(W / 2 - 148, H - 31, 11, st.heat || 1); else if (st.mode === 'castelli') bucketIcon(W / 2 - 148, H - 31, 10, '#ffd23f'); else balloonIcon(W / 2 - 148, H - 33, 10);
+  text(`Round ${st.round} · ${MODE_NAME[st.mode]}`, W / 2 + 14, H - 31, 19, '#fff7e8');
+  if (st.mode === 'castelli' && st.phase === 'fight') { // the clock: castles are judged when it runs out
+    const left = Math.max(0, Math.ceil(tune.castleTime - st.phaseT));
+    rrect(W / 2 - 60, 92, 120, 46, 14, 'rgba(48,24,12,.78)', left <= 10 ? '#ff7a5c' : '#ffd23f');
+    text(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, W / 2, 115, 30, left <= 10 ? '#ff7a5c' : '#fff7e8');
+  }
 }
 function bigMsg(s: string, color: string, sub?: string): void {
   text(s, W / 2, H / 2 - 20, 64, color, 'center', 'rgba(60,25,10,.85)');
   if (sub) text(sub, W / 2, H / 2 + 36, 26, '#fff7e8', 'center', 'rgba(60,25,10,.85)');
+}
+/** Castelli's intro line: who plays with whom. */
+function teamsLine(): string {
+  const st = sim.state, names = (t: number): string => st.players.filter(p => st.teams[p.i] === t).map(p => `${p.name} (${p.tag})`).join(' + ');
+  return `${names(0)}  contro  ${names(1)}`;
 }
 function drawBoard(): void {
   const ps = sim.state.players;
@@ -136,7 +164,8 @@ function drawTouch(): void {
     ctx.beginPath(); ctx.arc(touch.ox + touch.x * 70, touch.oy + touch.z * 70, 30, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
   } else text('trascina qui per muoverti', 190, H - 90, 18, '#fff7e8', 'center', 'rgba(40,20,10,.8)');
   ctx.beginPath(); ctx.arc(W - 150, H - 140, touch.btnDown ? 62 : 70, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
-  ctx.globalAlpha = 1; text('SPINGI', W - 150, H - 140, 24, '#2b1a12');
+  const me = sim.state.players.find(p => p.ctrl === 't');
+  ctx.globalAlpha = 1; text(sim.state.mode === 'castelli' && me && me.carry > 0 ? 'LANCIA' : sim.state.mode === 'castelli' ? 'AZIONE' : 'SPINGI', W - 150, H - 140, 24, '#2b1a12');
 }
 
 // ---- On-screen buttons: pause and full screen ----------------------------------------------------
@@ -264,7 +293,7 @@ const scenes: Record<string, Scene> = {
       render3d(sim.state); ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
       text(TITLE, W / 2, 92, 96, '#ffe9a8', 'center', '#7a3b10');
-      text('Restate all\'ombra, passate il palloncino.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      text('Restate all\'ombra, passate il palloncino, costruite il castello.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
       drawRoundButton(fsButton, 'full');
       const ob = optButton();
       rrect(ob.x, ob.y, ob.w, ob.h, 12, 'rgba(48,24,12,.78)', '#ffd23f');
@@ -371,16 +400,21 @@ const scenes: Record<string, Scene> = {
     draw() {
       const st = sim.state;
       render3d(st); ctx.clearRect(0, 0, W, H);
-      drawLabels(); drawHud(); drawTouch();
+      drawCastleLabels(); drawLabels(); drawHud(); drawTouch();
       if (scene === 'play') { drawRoundButton(pauseButton, 'pause'); drawRoundButton(fsButton, 'full'); }
       if (st.phase === 'intro') {
-        const sub = st.mode === 'palloncino' ? 'Passalo con una spinta prima che scoppi'
+        const sub = st.mode === 'castelli' ? teamsLine()
+          : st.mode === 'palloncino' ? 'Passalo con una spinta prima che scoppi'
           : `Round ${st.round}${st.round >= tune.lateSunRound ? ' · il sole picchia più forte' : st.round > 1 ? ' · ombre più piccole' : ''}`;
         bigMsg(st.msg, '#ffe9a8', sub);
+        if (st.mode === 'castelli') text('Portate i secchielli al vostro castello · azione: spingi, lancia il secchiello, scava il loro', W / 2, H / 2 + 80, 20, '#ffe9a8', 'center', 'rgba(60,25,10,.85)');
       }
       else if (st.phase === 'win') {
         const w = st.players[st.winner];
-        if (w) bigMsg(`${w.name} vince il round!`, PCSS[w.i], `${w.tag} · ${w.wins} su ${sim.settings.wins}`); else bigMsg('Tutti sciolti!', '#fff7e8');
+        if (st.winners.length === 2) {
+          const [a, b] = st.winners.map(i => st.players[i]), t = st.teams[a.i];
+          bigMsg(`Vince la ${TNAME[t]}!`, TCSS[t], `${a.name} e ${b.name} · una stella a testa`);
+        } else if (w) bigMsg(`${w.name} vince il round!`, PCSS[w.i], `${w.tag} · ${w.wins} su ${sim.settings.wins}`); else bigMsg('Tutti sciolti!', '#fff7e8');
       } else if (st.phase === 'board') drawBoard();
     },
   },

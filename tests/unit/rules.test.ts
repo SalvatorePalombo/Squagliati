@@ -1,7 +1,7 @@
 // Vitest: the rules in src/game/, run in Node with no browser. Values come from data/config.json.
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { STEP, balloonRoundIndex, heat, modeFor, inShade, makeRng, meltPerSecond, roundWinner, scoopCount, shadeScale, trailing } from '../../src/game/rules';
+import { STEP, balloonRoundIndex, castleWinner, matchWinner, teamsByStanding, heat, modeFor, inShade, makeRng, meltPerSecond, roundWinner, scoopCount, shadeScale, trailing } from '../../src/game/rules';
 import * as sim from '../../src/game/sim';
 import type { Cloud } from '../../src/game/types';
 
@@ -82,10 +82,41 @@ describe('the match', () => {
     sim.updateRound(STEP);
     expect(JSON.stringify(sim.state.players.map(p => [p.x, p.z, p.hp]))).toBe(before);
   });
-  it('rounds alternate Ombra contesa and Palloncino, starting with the shade', () => {
-    expect([1, 2, 3, 4].map(r => modeFor(r, 'alternati'))).toEqual(['ombra', 'palloncino', 'ombra', 'palloncino']);
+  it('the tallest castle wins, and a tie goes to whoever got there first', () => {
+    expect(castleWinner([{ lvl: 2, at: 5 }, { lvl: 4, at: 30 }, { lvl: 4, at: 12 }, { lvl: 0, at: 0 }])).toBe(2);
+    expect(castleWinner([{ lvl: 1, at: 3 }, { lvl: 0, at: 0 }])).toBe(0);
+  });
+  it('teams pair the leader with the last, second with third', () => {
+    expect(teamsByStanding([2, 0, 1, 1], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);
+    expect(teamsByStanding([0, 3, 1, 2], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);
+    const t = teamsByStanding([0, 0, 0, 0], [0.9, 0.1, 0.5, 0.3]);
+    expect(t.filter(x => x === 0).length).toBe(2);
+    expect(t[1]).toBe(t[0]); // the first and last coin flips play together
+  });
+  it('the match needs one player alone on top: team-mates level on the target play on', () => {
+    expect(matchWinner([3, 1, 3, 0], 3)).toBe(-1);
+    expect(matchWinner([4, 1, 3, 0], 3)).toBe(0);
+    expect(matchWinner([2, 2, 1, 0], 3)).toBe(-1);
+  });
+  it('four bots play a Castelli round: buckets get poured and it ends on time with a winner', () => {
+    sim.seats.fill(null); sim.settings.games = 'castelli'; sim.reset(11); sim.startMatch(); sim.events.length = 0;
+    expect(sim.state.mode).toBe('castelli');
+    let n = 0;
+    while (sim.state.phase !== 'win' && n < 60 * 100) { sim.updateRound(STEP); n++; }
+    sim.settings.games = 'alternati';
+    const kinds = sim.events.map(e => e.type);
+    expect(sim.state.phase).toBe('win');
+    expect(kinds.filter(k => k === 'pour').length).toBeGreaterThan(4);
+    const team = castleWinner(sim.state.castles);
+    expect(sim.state.castles[team].lvl).toBeGreaterThan(0);
+    expect(sim.state.winners.length).toBe(2);
+    expect(sim.state.winners.every(i => sim.state.teams[i] === team)).toBe(true);
+    expect(sim.state.players.filter(p => p.wins === 1).length).toBe(2);
+  });
+  it('rounds take the three minigames in turn, starting with the shade', () => {
+    expect([1, 2, 3, 4].map(r => modeFor(r, 'alternati'))).toEqual(['ombra', 'palloncino', 'castelli', 'ombra']);
     expect(modeFor(2, 'ombra')).toBe('ombra');
-    expect(balloonRoundIndex(4, 'alternati')).toBe(2);
+    expect(balloonRoundIndex(5, 'alternati')).toBe(2);
   });
   it('four bots play a Palloncino round: the balloon gets passed, and it ends with one left', () => {
     sim.seats.fill(null); sim.settings.games = 'palloncino'; sim.reset(7); sim.startMatch(); sim.events.length = 0;

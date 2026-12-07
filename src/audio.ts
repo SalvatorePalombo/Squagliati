@@ -61,5 +61,8 @@ export function sfx(name: SfxName, i = 0): void {
     case 'tick': tone(1250, 0.04, 'square', 0.07); break;
     case 'flown': tone(380, 0.9, 'sine', 0.22, 1300); break;
     case 'menu': tone(660, 0.05, 'triangle', 0.15); break;
+    case 'pour': noise(0.3, 'lowpass', 1200, 300, 0.35); [392, 523, 659].forEach((f, k) => setTimeout(() => tone(f + i * 20, 0.1, 'triangle', 0.16), 60 + k * 70)); break;
+    case 'dig': noise(0.35, 'bandpass', 900, 500, 0.3); break;
+    case 'throw': tone(300, 0.22, 'sine', 0.14, 500); noise(0.15, 'highpass', 1500, 2500, 0.1); break;
   }
 }

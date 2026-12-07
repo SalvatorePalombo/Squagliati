@@ -63,15 +63,48 @@ export function roundWinner(alive: readonly { i: number }[], before: readonly { 
   return null;
 }
 
-/** Which minigame a round plays: alternating starts with Ombra contesa. */
+/** The minigames in the order 'alternati' takes them. */
+export const ROTATION: readonly Mode[] = ['ombra', 'palloncino', 'castelli'];
+
+/** Which minigame a round plays: in turn they start with Ombra contesa. */
 export function modeFor(round: number, games: Games): Mode {
   if (games !== 'alternati') return games;
-  return round % 2 === 1 ? 'ombra' : 'palloncino';
+  return ROTATION[(round - 1) % ROTATION.length];
 }
 
 /** How many Palloncino rounds have been played up to this one (1 for the first). */
 export function balloonRoundIndex(round: number, games: Games): number {
-  return games === 'alternati' ? Math.floor(round / 2) : round;
+  let n = 0;
+  for (let r = 1; r <= round; r++) if (modeFor(r, games) === 'palloncino') n++;
+  return n;
+}
+
+/** Castelli's teams: first with last against second with third by wins, so whoever trails
+ *  gets the leader as a partner. Equal wins are put in order by the coin flips in `coin`. */
+export function teamsByStanding(wins: readonly number[], coin: readonly number[]): number[] {
+  const order = wins.map((w, i) => i).sort((a, b) => wins[b] - wins[a] || coin[a] - coin[b]);
+  const t = [0, 0, 0, 0];
+  t[order[0]] = 0; t[order[3]] = 0; t[order[1]] = 1; t[order[2]] = 1;
+  return t;
+}
+
+/** Who has won the match: the one player alone on the most wins, once that reaches the target.
+ *  Two level on top (team-mates winning together) play on: -1. */
+export function matchWinner(wins: readonly number[], target: number): number {
+  const top = Math.max(...wins);
+  if (top < target) return -1;
+  const at = wins.map((w, i) => w === top ? i : -1).filter(i => i >= 0);
+  return at.length === 1 ? at[0] : -1;
+}
+
+/** Castelli's winner: the tallest castle; on a tie, whoever got to that height first. */
+export function castleWinner(castles: readonly { lvl: number; at: number }[]): number {
+  let best = -1;
+  castles.forEach((c, i) => {
+    const b = best >= 0 ? castles[best] : null;
+    if (!b || c.lvl > b.lvl || (c.lvl === b.lvl && c.at < b.at)) best = i;
+  });
+  return best;
 }
 
 /** Bot settings: how often they think, how wide they aim, how far they shove. */

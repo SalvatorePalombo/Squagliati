@@ -63,3 +63,21 @@
 - `botAimError`: radians of shove aim error
 - `botShoveRange`: units
 - `botLookAhead`: s they predict shade motion
+
+## Castelli di sabbia (2 contro 2: first with last by wins, a castle a team)
+- `castleTime`: s a round lasts; the tallest castle then wins
+- `castleDist`: units from the middle to each castle (left and right)
+- `castleRadius`: units, the castle's solid footprint
+- `castleReach`: units from a castle's edge that count as at it (pour, dig, a landing throw)
+- `stealValue`: levels a bucket dug from the rival castle is worth once poured at home
+- `bucketSpread`: units from the middle that new buckets appear within
+- `bucketCount`: most loose buckets on the sand at once
+- `bucketEvery`: s between new buckets
+- `pickReach`: units to pick up a bucket by walking over it
+- `carrySpeed`: share of top speed while carrying
+- `throwDist`: units a thrown bucket flies
+- `throwTime`: s it is in the air
+- `throwStun`: s a bucket on the head stuns
+- `digTime`: s rooted digging a level out of someone's castle
+- `botDigWill`: bots dig the leader's castle when it is this share as far as the nearest bucket
+- `teamIntroTime`: s the Castelli intro stays up, long enough to read who plays with whom

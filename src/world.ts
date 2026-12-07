@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { tune } from './config';
 import { params } from './hook';
 import { H, W, world } from './screen';
-import { PCOL, PDARK } from './game/palette';
+import { PCOL, PDARK, TCOL } from './game/palette';
 import { buildCast, type CharView } from './cast';
 import { MAX_DRIPS } from './game/sim';
 import type { CharKind, FxName, Player, State } from './game/types';
@@ -215,6 +215,90 @@ function syncBalloon(st: State): void {
   pos.setXYZ(0, h.x, top - 0.1, h.z); pos.setXYZ(1, balloon.position.x, balloon.position.y - 0.6 * s, balloon.position.z); pos.needsUpdate = true;
 }
 
+// ---- Castelli di sabbia: castles in tiers with a flag in the seat's colour, toy buckets ----
+const CASTLE_SAND = 0xe9ad48, CASTLE_DARK = 0xd49536;
+const sandMat = std(CASTLE_SAND, 0.95), sandDark = std(CASTLE_DARK, 0.95);
+const TIERS = 6, PER_TIER = 6;
+interface CastleView { g: THREE.Group; tiers: THREE.Mesh[]; towers: THREE.Group[]; flag: THREE.Group; mound: THREE.Mesh }
+function makeCastle(i: number): CastleView {
+  const g = new THREE.Group(); scene3.add(g); g.visible = false;
+  const mound = new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), sandDark); mound.scale.y = 0.25; g.add(mound);
+  const tiers: THREE.Mesh[] = [];
+  for (let k = 0; k < TIERS; k++) {
+    const r = 0.85 - k * 0.13;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, 0.3, 24), k % 2 ? sandDark : sandMat);
+    m.position.y = 0.15 + k * 0.3; g.add(m); tiers.push(m);
+    // crenellations round each tier's top
+    for (let n = 0; n < 8; n++) {
+      const a = n / 8 * Math.PI * 2, b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.12), sandMat);
+      b.position.set(Math.cos(a) * r * 0.86, 0.2, Math.sin(a) * r * 0.86); m.add(b);
+    }
+  }
+  const towers: THREE.Group[] = [];
+  for (let n = 0; n < 4; n++) { // corner towers that pop up as it grows
+    const a = Math.PI / 4 + n * Math.PI / 2, t = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.7, 12), sandMat); body.position.y = 0.35; t.add(body);
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.32, 12), std(TCOL[i], 0.6)); top.position.y = 0.86; t.add(top);
+    t.position.set(Math.cos(a) * 0.82, 0, Math.sin(a) * 0.82); g.add(t); towers.push(t);
+  }
+  const flag = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.8, 6), std(0xf8f4ec, 0.5)); pole.position.y = 0.4; flag.add(pole);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.26), new THREE.MeshLambertMaterial({ color: TCOL[i], side: THREE.DoubleSide })); cloth.position.set(0.22, 0.66, 0); flag.add(cloth);
+  g.add(flag);
+  return { g, tiers, towers, flag, mound };
+}
+const castleViews = [0, 1].map(t => makeCastle(t));
+let lastTeams: number[] = [];
+const teamOf = (p: Player): number => lastTeams[p.i] ?? 0;
+/** A toy beach bucket: a tapered pail, sand heaped in it, a handle. */
+function makeBucket(color: number): THREE.Group {
+  const g = new THREE.Group();
+  const pail = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.19, 0.36, 16, 1, true), std(color, 0.5, { side: THREE.DoubleSide })); pail.position.y = 0.18; g.add(pail);
+  const base = new THREE.Mesh(new THREE.CircleGeometry(0.19, 16), std(color, 0.5)); base.rotation.x = -Math.PI / 2; base.position.y = 0.01; g.add(base);
+  const sand = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), sandMat); sand.scale.y = 0.45; sand.position.y = 0.32; g.add(sand);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.018, 6, 20, Math.PI), std(0xfff8ea, 0.5)); handle.position.y = 0.34; g.add(handle);
+  scene3.add(g); g.visible = false; return g;
+}
+const BUCKET_COLS = [0xff5b8a, 0x5ad1ff, 0x7bd66b, 0xffd23f, 0xb07bff];
+const loosePool: THREE.Group[] = Array.from({ length: 16 }, (_, k) => makeBucket(BUCKET_COLS[k % BUCKET_COLS.length]));
+const carryViews = [0, 1, 2, 3].map(i => makeBucket(PCOL[i]));
+const flyPool: THREE.Group[] = Array.from({ length: 8 }, (_, k) => makeBucket(BUCKET_COLS[(k + 2) % BUCKET_COLS.length]));
+function syncCastles(st: State): void {
+  lastTeams = st.teams;
+  const on = st.mode === 'castelli' && st.castles.length > 0, t = st.t;
+  castleViews.forEach((v, i) => {
+    const c = st.castles[i]; v.g.visible = on && !!c;
+    if (!on || !c) return;
+    v.g.position.set(c.x, 0, c.z);
+    const full = Math.min(c.lvl, TIERS * PER_TIER);
+    let top = 0.05;
+    v.tiers.forEach((m, k) => {
+      const f = Math.max(0, Math.min(1, (full - k * PER_TIER) / PER_TIER));
+      m.visible = f > 0; m.scale.set(1, Math.max(0.01, f), 1);
+      m.position.y = top + 0.15 * f; if (f > 0) top += 0.3 * f;
+    });
+    v.towers.forEach((tw, k) => { tw.visible = c.lvl > 3 + k * 4; tw.scale.setScalar(0.8 + Math.min(1, c.lvl / 30) * 0.7); });
+    v.flag.position.y = top; v.flag.children[1].rotation.y = Math.sin(t * 4 + i) * 0.4;
+    v.mound.scale.set(1, 0.25, 1);
+  });
+  loosePool.forEach((m, k) => {
+    const b = on ? st.buckets[k] : undefined; m.visible = !!b;
+    if (b) { m.position.set(b.x, Math.abs(Math.sin(t * 3 + k)) * 0.06, b.z); m.rotation.y = k * 1.3 + t * 0.4; }
+  });
+  st.players.forEach((p, i) => {
+    const v = carryViews[i]; v.visible = on && p.carry > 0 && p.alive && p.sea <= 0;
+    if (!v.visible) return;
+    const m = models[i];
+    v.position.set(p.x, m.g.position.y + charTop(p, st) + 0.05, p.z); v.rotation.y = m.g.rotation.y; v.rotation.z = Math.sin(t * 12 + i) * 0.08;
+  });
+  flyPool.forEach((m, k) => {
+    const f = on ? st.throws[k] : undefined; m.visible = !!f;
+    if (!f) return;
+    const u = Math.min(1, f.t);
+    m.position.set(f.x, 1.4 + Math.sin(u * Math.PI) * 2.2 - u * 1.3, f.z); m.rotation.set(u * 9, 0, u * 5);
+  });
+}
+
 /** A splash ring where a gelato fell into the sea. */
 export function splashAt(p: Player): void {
   const m = models[p.i]; m.splash.visible = true; m.splash.position.set(p.x, SEA_Y + 0.05, p.z); m.splashT = 0;
@@ -262,6 +346,14 @@ export function fx(name: FxName, a: Player, b?: Player): void {
     shake = Math.max(shake, tune.shakeOnHit * 1.6);
   } else if (name === 'pass') {
     burst(a.x, 2.2, a.z, 8, [0xff4f6d, 0xffffff], 2.5);
+  } else if (name === 'pour' || name === 'dig') {
+    const c = name === 'pour' && castleViews[teamOf(a)] ? castleViews[teamOf(a)].g.position : a, h = name === 'pour' ? 1.2 : 0.4;
+    for (let i = 0; i < 12; i++) {
+      const ang = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 2;
+      spawn(puffGeo, i % 2 ? CASTLE_SAND : 0xfbe3a3, c.x, h, c.z, Math.cos(ang) * sp, 2 + Math.random() * 3, Math.sin(ang) * sp, 0.5, 10, 0.6);
+    }
+  } else if (name === 'drop') {
+    burst(a.x, 1.2, a.z, 8, [CASTLE_SAND, 0xfbe3a3], 2.5);
   } else if (name === 'melted') {
     burst(a.x, 0.8, a.z, 20, [PCOL[a.i], PCOL[a.i], 0xffffff], 3.5);
     shake = Math.max(shake, tune.shakeOnHit * 0.6);
@@ -281,7 +373,7 @@ function updateFx(st: State): void {
     (b.m.material as THREE.MeshLambertMaterial).opacity = 1; b.m.scale.multiplyScalar(k < 0.3 ? Math.max(0.05, k / 0.3) : 1);
   }
   // sweat: a gelato out in the sun throws off little drops
-  if (st.phase === 'fight' && !(st.hitstop && st.hitstop > 0)) for (const p of st.players) {
+  if (st.phase === 'fight' && st.mode !== 'castelli' && !(st.hitstop && st.hitstop > 0)) for (const p of st.players) {
     if (!p.alive || p.inShade || p.sea > 0 || Math.random() > 0.07) continue;
     const top = charTop(p, st) - 0.1, a = Math.random() * Math.PI * 2;
     spawn(dropGeo, 0xc9f0ff, p.x + Math.cos(a) * 0.3, top, p.z + Math.sin(a) * 0.3, Math.cos(a) * 1.2, 2.2, Math.sin(a) * 1.2, 0.5, 9);
@@ -303,7 +395,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   const flown = !p.alive && p.out === 'flown';
   if (p.alive) y += p.lift * 1.6;
   if (flown) { y = 1.6 + (st.phaseT - p.outAt) * 3.5; m.g.visible = y < 18; }
-  const winning = st.phase === 'win' && st.winner === p.i;
+  const winning = st.phase === 'win' && (st.winners.includes(p.i) || st.winner === p.i);
   if (winning) y += Math.abs(Math.sin(t * 9)) * 0.7;
   m.g.position.set(p.x, y, p.z);
   m.g.rotation.y = Math.atan2(p.fx, p.fz);
@@ -320,6 +412,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   const hot = p.alive && !p.inShade && st.phase === 'fight' && st.mode === 'ombra';
   c.skin.emissive.setHex(hot ? 0x3a1200 : 0x000000);
   m.ring.visible = p.alive && p.sea <= 0;
+  m.ringM.color.setHex(st.mode === 'castelli' && st.teams.length ? TCOL[st.teams[p.i]] : PCOL[p.i]);
   m.ringM.opacity = p.cool > 0 ? 0.3 : 0.9;
   m.puddle.visible = !p.alive && !flown && (p.char === 'gelato' || p.out === 'popped');
   m.shadow.visible = p.alive && p.sea <= 0;
@@ -361,6 +454,7 @@ export function render3d(st: State): void {
     m.splash.material.opacity = Math.max(0, 0.8 - m.splashT * 1.2); if (m.splashT > 0.7) m.splash.visible = false;
   });
   syncBalloon(st);
+  syncCastles(st);
   updateFx(st);
   renderer.render(scene3, camera);
 }

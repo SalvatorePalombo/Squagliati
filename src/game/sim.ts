@@ -2,8 +2,8 @@
 // and people's input come in through hooks, so Vitest can play whole rounds in Node.
 import { tune } from '../config';
 import { CHARS, CHAR_NAME } from './palette';
-import { BOT_LEVEL, STEP, balloonRoundIndex, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, meltPerSecond, modeFor, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
-import type { CharKind, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
+import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
+import type { Castle, CharKind, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
 
 export interface Hooks {
   humanInput(p: Player): Input;
@@ -43,7 +43,7 @@ let seedNow = 1;
 /** A fresh state from the seed (the title's, or a new match's). */
 export function reset(seed: number = seedNow): void {
   seedNow = seed; rng = makeRng(seed);
-  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
+  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, castles: [], teams: [], winners: [], buckets: [], throws: [], bucketT: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
 }
 reset();
 
@@ -53,7 +53,7 @@ export function makePlayer(i: number): Player {
     i, ctrl: seats[i], char: chars[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
     tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: CHAR_NAME[chars[i]],
     x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
-    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null,
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1,
   };
 }
 export function startMatch(): void {
@@ -85,8 +85,10 @@ function respawnCloud(c: Cloud, inside: boolean): void {
 }
 export function newRound(): void {
   state.round++;
-  state.phase = 'intro'; state.phaseT = 0; state.winner = -1; state.sunAng = -0.8;
+  state.phase = 'intro'; state.phaseT = 0; state.winner = -1; state.winners = []; state.sunAng = -0.8;
   state.mode = modeFor(state.round, settings.games);
+  // a tie-break between team-mates level on the target is a round for one winner, never a team one
+  if (state.mode === 'castelli' && tiedOnTarget()) state.mode = settings.games === 'castelli' ? 'ombra' : modeFor(state.round + 1, 'alternati');
   const ombra = state.mode === 'ombra';
   const ps = state.players;
   const help = trailing(ps.map(p => p.wins), tune.trailingBonus);
@@ -95,10 +97,27 @@ export function newRound(): void {
     p.x = Math.cos(a) * r; p.z = Math.sin(a) * r; p.vx = p.vz = 0; p.fx = -Math.cos(a); p.fz = -Math.sin(a);
     p.helped = help[i];
     p.hpMax = tune.hpPerScoop * 3 + (p.helped && ombra ? tune.trailingBonus : 0); p.hp = p.hpMax;
-    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null;
+    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null; p.carry = 0; p.dig = 0; p.digOn = -1;
   });
   state.drips.length = 0;
   state.balloon = null;
+  state.castles = []; state.teams = []; state.buckets = []; state.throws = [];
+  if (state.mode === 'castelli') {
+    state.shades = [];
+    // two teams of two, a castle each on opposite sides; the pairing is the trailing player's help
+    state.teams = teamsByStanding(ps.map(p => p.wins), ps.map(() => rng()));
+    state.castles = [-1, 1].map(sx => ({ x: sx * tune.castleDist, z: 0, lvl: 0, at: 0 }));
+    const side = [0, 0];
+    ps.forEach(p => {
+      const t = state.teams[p.i], k = side[t]++, sx = t ? 1 : -1;
+      p.helped = false; p.x = sx * (tune.castleDist - 2); p.z = k ? 2.2 : -2.2; p.fx = -sx; p.fz = 0;
+    });
+    for (let k = 0; k < tune.bucketCount; k++) spawnBucket();
+    state.bucketT = tune.bucketEvery;
+    state.msg = 'A SQUADRE: COSTRUITE IL CASTELLO!';
+    events.push({ type: 'round', n: state.round, mode: state.mode });
+    return;
+  }
   if (!ombra) {
     state.shades = [];
     giveBalloon();
@@ -162,6 +181,7 @@ function botThink(p: Player): void {
   const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
   b.t -= STEP; if (b.t > 0) return; b.t = tune.botThink * lvl.think * (0.8 + rng() * 0.4);
   if (state.mode === 'palloncino') { botBalloon(p); return; }
+  if (state.mode === 'castelli') { botCastle(p); return; }
   const ps = state.players;
   let best = -1, bs = 1e9;
   state.shades.forEach((s: Shade, k: number) => {
@@ -220,6 +240,54 @@ function botBalloon(p: Player): void {
   }
   b.ix = ix; b.iz = iz;
 }
+/** Castelli: carry buckets home (throwing from range), stop a rival digging at home, knock
+ *  buckets off rival carriers, and dig the rival castle when the buckets are taken. */
+function botCastle(p: Player): void {
+  const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots], ps = state.players, cs = state.castles;
+  const team = state.teams[p.i], mine = cs[team], theirs = cs[1 - team];
+  const mate = ps.find(o => o !== p && state.teams[o.i] === team)!;
+  const rival = (o: Player): boolean => o.alive && o.sea <= 0 && state.teams[o.i] !== team;
+  const aimAt = (o: { x: number; z: number }): number => Math.atan2(o.z - p.z, o.x - p.x) + (rng() - 0.5) * 2 * tune.botAimError * lvl.aim;
+  b.shove = false;
+  if (p.dig > 0) { b.ix = b.iz = 0; return; }
+  let tx = p.x, tz = p.z;
+  const near = (o: Player): number => Math.hypot(o.x - p.x, o.z - p.z);
+  if (p.carry) {
+    tx = mine.x; tz = mine.z;
+    const d = Math.hypot(mine.x - p.x, mine.z - p.z);
+    if (d > tune.throwDist * 0.75 && d < tune.throwDist * 1.1 && p.cool <= 0 && rng() < 0.5) { b.shove = true; b.aim = Math.atan2(mine.z - p.z, mine.x - p.x) + (rng() - 0.5) * tune.botAimError * lvl.aim * 0.6; }
+  } else {
+    const digger = ps.find(o => rival(o) && o.dig > 0 && o.digOn === team);
+    const carrier = ps.filter(o => rival(o) && o.carry > 0).sort((a, c) => near(a) - near(c))[0];
+    // the closer of the two goes home when a rival digs there
+    if (digger && (near(digger) <= Math.hypot(mate.x - digger.x, mate.z - digger.z) || mate.carry || !mate.alive)) {
+      tx = digger.x; tz = digger.z;
+      if (near(digger) < tune.botShoveRange * lvl.range && p.cool <= 0) { b.shove = true; b.aim = aimAt(digger); }
+    } else if (carrier && near(carrier) < 4) {
+      tx = carrier.x + carrier.vx * 0.3; tz = carrier.z + carrier.vz * 0.3;
+      if (near(carrier) < tune.botShoveRange * lvl.range && p.cool <= 0) { b.shove = true; b.aim = aimAt(carrier); }
+    } else {
+      // the nearest bucket my team-mate is not already closer to; with none, dig at their castle
+      let bd = 1e9;
+      for (const k of state.buckets) {
+        const d = Math.hypot(k.x - p.x, k.z - p.z), dm = mate.carry ? 1e9 : Math.hypot(k.x - mate.x, k.z - mate.z);
+        if (dm < d - 0.5 && state.buckets.length > 1) continue;
+        if (d < bd) { bd = d; tx = k.x; tz = k.z; }
+      }
+      const dc = Math.hypot(theirs.x - p.x, theirs.z - p.z);
+      if (theirs.lvl > 0 && (bd > 1e8 || dc < bd * tune.botDigWill)) {
+        tx = theirs.x; tz = theirs.z;
+        if (dc < tune.castleReach + tune.bodyRadius && p.cool <= 0) b.shove = true;
+      } else if (bd > 1e8) { tx = (mine.x + theirs.x) / 2; tz = 0; } // wait in the middle for the next bucket
+      // a rival in the way gets a shove now and then
+      for (const o of ps) if (rival(o) && near(o) < 1.1 && p.cool <= 0 && !b.shove && rng() < 0.3) { b.shove = true; b.aim = aimAt(o); }
+    }
+  }
+  const d = Math.hypot(tx - p.x, tz - p.z);
+  b.ix = d > 0.2 ? (tx - p.x) / d : 0; b.iz = d > 0.2 ? (tz - p.z) / d : 0;
+  const r = Math.hypot(p.x, p.z);
+  if (r > R - 1.0) { b.ix -= p.x / r * 0.8; b.iz -= p.z / r * 0.8; }
+}
 function botInput(p: Player): Input {
   botThink(p);
   const b = p.bot!, sh = b.shove; b.shove = false;
@@ -247,6 +315,11 @@ function updatePlayers(dt: number, frozen: boolean): void {
       p.stun -= dt; const f = Math.exp(-tune.friction * dt); p.vx *= f; p.vz *= f;
     } else if (p.dash > 0) {
       p.dash -= dt; const f = Math.exp(-2 * dt); p.vx *= f; p.vz *= f;
+    } else if (p.dig > 0) { // digging: rooted until the sand comes out
+      p.vx = p.vz = 0; p.dig -= dt;
+      if (p.dig <= 0) finishDig(p);
+    } else if (inp.shove && p.cool <= 0 && state.mode === 'castelli' && (p.carry > 0 || digTarget(p) >= 0)) {
+      if (p.carry > 0) throwBucket(p, inp, ix, iz, il); else startDig(p, digTarget(p));
     } else if (inp.shove && p.cool <= 0) {
       let dx: number, dz: number;
       if (inp.aim != null) { dx = Math.cos(inp.aim); dz = Math.sin(inp.aim); }
@@ -257,7 +330,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       hooks.sfx('shove'); hooks.fx('shove', p); events.push({ type: 'shove', p: p.i });
     } else {
       const holds = state.balloon !== null && state.balloon.holder === p.i;
-      const spd = tune.moveSpeed * (state.mode === 'palloncino' ? (p.helped ? tune.trailingSpeed : 1) * (holds ? tune.holderSpeed : 1) : 1);
+      const spd = tune.moveSpeed * (state.mode === 'palloncino' ? (p.helped ? tune.trailingSpeed : 1) * (holds ? tune.holderSpeed : 1) : 1) * (p.carry > 0 ? tune.carrySpeed : 1);
       const tx = ix * spd, tz = iz * spd;
       let dx = tx - p.vx, dz = tz - p.vz; const dl = Math.hypot(dx, dz), mx = tune.accel * dt;
       if (dl > mx) { dx *= mx / dl; dz *= mx / dl; }
@@ -270,8 +343,8 @@ function updatePlayers(dt: number, frozen: boolean): void {
   // bodies: bumps, shove hits, the umbrella pole
   const live = ps.filter(p => p.alive && p.sea <= 0);
   const hitBy = (S: Player, T: Player, nx: number, nz: number): boolean => {
-    if (S.dash > 0 && !S.hitSet!.has(T.i)) {
-      S.hitSet!.add(T.i); T.vx = nx * tune.shoveForce; T.vz = nz * tune.shoveForce; T.stun = tune.stunTime; T.squash = 0.45;
+    if (S.dash > 0 && !S.hitSet!.has(T.i) && !mates(S, T)) {
+      S.hitSet!.add(T.i); dropBucket(T); T.dig = 0; T.digOn = -1; T.vx = nx * tune.shoveForce; T.vz = nz * tune.shoveForce; T.stun = tune.stunTime; T.squash = 0.45;
       S.vx *= 0.25; S.vz *= 0.25; S.dash = 0; state.hitstop = tune.hitStop;
       hooks.sfx('hit'); hooks.fx('hit', S, T); events.push({ type: 'hit', by: S.i, on: T.i });
       const bl = state.balloon;
@@ -298,6 +371,10 @@ function updatePlayers(dt: number, frozen: boolean): void {
       A.vx -= dx * bb; A.vz -= dz * bb; B.vx += dx * bb; B.vz += dz * bb;
     }
   }
+  for (const c of state.castles) for (const p of live) { // castles are solid
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = rad + tune.castleRadius;
+    if (d < m && d > 0) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; }
+  }
   const u = state.shades[2];
   if (u) for (const p of live) {
     const dx = p.x - u.x, dz = p.z - u.z, d = Math.hypot(dx, dz), m = rad + 0.12;
@@ -309,6 +386,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       if (state.mode === 'palloncino' && bl && bl.holder === p.i && p.lift > tune.liftDrift) {
         state.balloon = null; state.balloonGap = tune.balloonGap; killPlayer(p, 'flown'); continue;
       }
+      if (p.carry > 0) { p.carry = 0; events.push({ type: 'washed', p: p.i }); } p.dig = 0;
       p.sea = tune.seaRespawn; if (state.mode === 'ombra') p.hp -= tune.seaPenalty; p.vx = p.vz = 0; p.dash = 0; p.stun = 0;
       hooks.sfx('splash'); events.push({ type: 'sea', p: p.i });
       hooks.splash(p);
@@ -356,6 +434,90 @@ function updateBalloon(dt: number): void {
     killPlayer(h, 'popped');
   }
 }
+// ---- Castelli di sabbia: two teams of two ----------------------------------------------------
+/** Team-mates in Castelli: their shoves and buckets never hurt each other. */
+function mates(a: Player, b: Player): boolean { return state.mode === 'castelli' && state.teams[a.i] === state.teams[b.i]; }
+/** Buckets appear only in the middle of the beach, so both teams meet there. */
+function spawnBucket(): void {
+  for (let tries = 0; tries < 12; tries++) {
+    const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * tune.bucketSpread, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (state.buckets.some(b => Math.hypot(b.x - x, b.z - z) < 1)) continue;
+    state.buckets.push({ x, z, v: 1 }); return;
+  }
+}
+function raise(c: Castle, by: number): void { c.lvl = Math.max(0, c.lvl + by); c.at = state.phaseT; }
+/** A carrier hit lets the bucket fall at their feet; stolen sand keeps its worth. */
+function dropBucket(p: Player): void {
+  if (p.carry <= 0) return;
+  state.buckets.push({ x: p.x + (rng() - 0.5) * 0.6, z: p.z + (rng() - 0.5) * 0.6, v: p.carry });
+  p.carry = 0;
+  hooks.fx('drop', p); events.push({ type: 'drop', p: p.i });
+}
+/** The rival castle this player stands at with sand to take, or -1. */
+function digTarget(p: Player): number {
+  const t = 1 - state.teams[p.i], c = state.castles[t];
+  return c && c.lvl > 0 && Math.hypot(c.x - p.x, c.z - p.z) < tune.castleReach + tune.bodyRadius ? t : -1;
+}
+function startDig(p: Player, on: number): void {
+  p.dig = tune.digTime; p.digOn = on; p.cool = tune.shoveCooldown; p.vx = p.vz = 0;
+  hooks.sfx('dig'); hooks.fx('dig', p); events.push({ type: 'dig', p: p.i, on });
+}
+/** The dig comes out: a level less for them, and sand worth stealValue in hand. */
+function finishDig(p: Player): void {
+  const c = state.castles[p.digOn];
+  p.dig = 0;
+  if (c && c.lvl > 0) { raise(c, -1); p.carry = tune.stealValue; hooks.fx('dig', p); events.push({ type: 'dug', p: p.i, on: p.digOn }); }
+  p.digOn = -1;
+}
+function throwBucket(p: Player, inp: Input, ix: number, iz: number, il: number): void {
+  let dx: number, dz: number;
+  if (inp.aim != null) { dx = Math.cos(inp.aim); dz = Math.sin(inp.aim); }
+  else if (il > 0.1) { const l = Math.hypot(ix, iz); dx = ix / l; dz = iz / l; }
+  else { dx = p.fx; dz = p.fz; }
+  state.throws.push({ by: p.i, v: p.carry, x0: p.x, z0: p.z, dx, dz, t: 0, x: p.x, z: p.z });
+  p.carry = 0; p.cool = tune.shoveCooldown; p.fx = dx; p.fz = dz; p.squash = 0.2;
+  hooks.sfx('throw'); events.push({ type: 'throw', p: p.i });
+}
+function pour(p: Player, v: number): void {
+  const c = state.castles[state.teams[p.i]];
+  raise(c, v);
+  hooks.sfx('pour', p.i); hooks.fx('pour', p); events.push({ type: 'pour', p: p.i, v, lvl: c.lvl });
+}
+function updateCastles(dt: number): void {
+  const ps = state.players, cs = state.castles, reach = tune.castleReach + tune.bodyRadius;
+  state.bucketT -= dt;
+  if (state.bucketT <= 0) { state.bucketT = tune.bucketEvery; if (state.buckets.length < tune.bucketCount) spawnBucket(); }
+  for (const p of ps) {
+    if (!p.alive || p.sea > 0 || p.dig > 0) continue;
+    if (p.carry > 0) { const c = cs[state.teams[p.i]]; if (Math.hypot(c.x - p.x, c.z - p.z) < reach) { const v = p.carry; p.carry = 0; pour(p, v); } continue; }
+    if (p.stun > 0) continue;
+    const k = state.buckets.findIndex(b => Math.hypot(b.x - p.x, b.z - p.z) < tune.pickReach);
+    if (k >= 0) { p.carry = state.buckets[k].v; state.buckets.splice(k, 1); hooks.sfx('pass', p.i); events.push({ type: 'pick', p: p.i }); }
+  }
+  // buckets in the air: a rival hit is stunned and spills; a landing at the thrower's castle
+  // counts as poured, anywhere else the bucket lies on the sand
+  for (let n = state.throws.length - 1; n >= 0; n--) {
+    const f = state.throws[n], by = ps[f.by];
+    f.t += dt / tune.throwTime;
+    const u = Math.min(1, f.t);
+    f.x = f.x0 + f.dx * tune.throwDist * u; f.z = f.z0 + f.dz * tune.throwDist * u;
+    let done = false;
+    if (u > 0.25) for (const o of ps) {
+      if (o.i === f.by || mates(by, o) || !o.alive || o.sea > 0 || Math.hypot(o.x - f.x, o.z - f.z) > tune.bodyRadius + 0.3) continue;
+      dropBucket(o); o.dig = 0; o.digOn = -1; o.stun = tune.throwStun; o.squash = 0.45; o.vx = f.dx * 3; o.vz = f.dz * 3;
+      hooks.sfx('hit'); hooks.fx('hit', by, o); events.push({ type: 'bonk', by: f.by, on: o.i });
+      state.buckets.push({ x: f.x, z: f.z, v: f.v }); done = true; break;
+    }
+    const home = cs[state.teams[f.by]];
+    if (!done && Math.hypot(home.x - f.x, home.z - f.z) < tune.castleReach) { pour(by, f.v); done = true; }
+    if (!done && u >= 1) {
+      if (Math.hypot(f.x, f.z) < tune.arenaRadius - 0.3) state.buckets.push({ x: f.x, z: f.z, v: f.v });
+      else events.push({ type: 'washed', p: f.by });
+      done = true;
+    }
+    if (done) state.throws.splice(n, 1);
+  }
+}
 function updateMelt(dt: number): void {
   const mult = heat(state.phaseT, state.round, tune);
   state.heat = mult;
@@ -380,10 +542,15 @@ export const MAX_DRIPS = 160;
 
 // ---- Rounds and the match ----------------------------------------------------------------------
 export type MatchEnd = 'match' | null;
-function endRound(w: number): void {
-  state.winner = w; state.phase = 'win'; state.phaseT = 0;
-  if (w >= 0) state.players[w].wins++;
-  hooks.sfx('win'); events.push({ type: 'roundWin', p: w });
+function endRound(w: number, team: number[] = w >= 0 ? [w] : []): void {
+  state.winner = w; state.winners = team; state.phase = 'win'; state.phaseT = 0;
+  for (const i of team) state.players[i].wins++;
+  hooks.sfx('win'); events.push({ type: 'roundWin', p: w, team });
+}
+/** Two or more level on the most wins, at or past the target: the next round settles it. */
+function tiedOnTarget(): boolean {
+  const ws = state.players.map(p => p.wins), top = Math.max(...ws);
+  return top >= settings.wins && ws.filter(w => w === top).length > 1;
 }
 /** One step of the match. Returns 'match' when someone has just won it. */
 export function updateRound(dt: number): MatchEnd {
@@ -392,9 +559,17 @@ export function updateRound(dt: number): MatchEnd {
   const ps = state.players;
   if (state.phase === 'intro') {
     updatePlayers(dt, true);
-    if (state.phaseT >= tune.introTime) { state.phase = 'fight'; state.phaseT = 0; state.msg = ''; hooks.sfx('go'); }
+    if (state.phaseT >= (state.mode === 'castelli' ? tune.teamIntroTime : tune.introTime)) { state.phase = 'fight'; state.phaseT = 0; state.msg = ''; hooks.sfx('go'); }
   } else if (state.phase === 'fight') {
     const before = ps.filter(p => p.alive).map(p => ({ i: p.i, hp: p.hp }));
+    if (state.mode === 'castelli') {
+      updatePlayers(dt, false); updateCastles(dt);
+      if (state.phaseT >= tune.castleTime) {
+        const t = castleWinner(state.castles), team = ps.filter(p => state.teams[p.i] === t).map(p => p.i);
+        endRound(team[0], team);
+      }
+      return null;
+    }
     if (state.mode === 'ombra') { updateShades(dt); updatePlayers(dt, false); updateMelt(dt); }
     else { updateBalloon(dt); updatePlayers(dt, false); }
     const alive = ps.filter(p => p.alive);
@@ -404,8 +579,9 @@ export function updateRound(dt: number): MatchEnd {
   } else if (state.phase === 'win') {
     updatePlayers(dt, true);
     if (state.phaseT >= tune.winnerTime) {
-      const w = state.winner >= 0 ? ps[state.winner] : null;
-      if (w && w.wins >= settings.wins) {
+      const m = matchWinner(ps.map(p => p.wins), settings.wins), w = m >= 0 ? ps[m] : null;
+      if (w) {
+        state.winner = w.i;
         state.gained = `${w.name} (${w.tag}) vince la partita!`; state.score = w.wins;
         events.push({ type: 'matchWin', p: w.i });
         return 'match';
