@@ -112,6 +112,24 @@ describe('the match', () => {
     expect(kinds).toContain('wave');
     expect(kinds.filter(k => k === 'washed').length).toBe(3);
   });
+  it('a ground pound shoves the ones nearby away and rattles them; a plain landing does not', () => {
+    const setup = (): void => {
+      sim.seats.fill(null); sim.settings.games = 'onde'; sim.reset(9); sim.startMatch();
+      const st = sim.state; st.phase = 'fight'; st.phaseT = 0; st.waveT = 99;
+      st.players.forEach((p, i) => { p.bot = null; p.x = 20 + i * 5; p.z = 0; p.vx = p.vz = 0; }); // the rest out of the way
+      const [a, b] = st.players; a.x = 0; a.z = 0; b.x = 1.6; b.z = 0; a.air = 1; a.vy = 0;
+    };
+    let press = false;
+    sim.setHooks({ humanInput: () => ({ x: 0, z: 0, shove: press }), sfx() {}, splash() {}, fx() {} });
+    setup(); sim.events.length = 0; sim.state.players[0].ctrl = 'k0'; // a plain landing
+    for (let n = 0; n < 60; n++) sim.updateRound(STEP);
+    expect(sim.events.some(e => e.type === 'slam')).toBe(false);
+    setup(); sim.events.length = 0; press = true; sim.updateRound(STEP); press = false; // the pound
+    for (let n = 0; n < 60; n++) sim.updateRound(STEP);
+    sim.settings.games = 'alternati';
+    expect(sim.events.some(e => e.type === 'pound')).toBe(true);
+    expect(sim.events.some(e => e.type === 'slam' && e.on === 1)).toBe(true);
+  });
   it('teams pair the leader with the last, second with third', () => {
     expect(teamsByStanding([2, 0, 1, 1], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);
     expect(teamsByStanding([0, 3, 1, 2], [0, 0, 0, 0])).toEqual([0, 0, 1, 1]);

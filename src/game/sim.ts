@@ -53,7 +53,7 @@ export function makePlayer(i: number): Player {
     i, ctrl: seats[i], char: chars[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
     tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: CHAR_NAME[chars[i]],
     x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
-    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0,
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0, pound: false,
   };
 }
 export function startMatch(): void {
@@ -97,7 +97,7 @@ export function newRound(): void {
     p.x = Math.cos(a) * r; p.z = Math.sin(a) * r; p.vx = p.vz = 0; p.fx = -Math.cos(a); p.fz = -Math.sin(a);
     p.helped = help[i];
     p.hpMax = tune.hpPerScoop * 3 + (p.helped && (ombra || state.mode === 'onde') ? tune.hpPerScoop : 0); p.hp = p.hpMax;
-    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null; p.carry = 0; p.dig = 0; p.digOn = -1; p.air = 0; p.vy = 0; p.swept = 0;
+    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0; p.lift = 0; p.out = null; p.carry = 0; p.dig = 0; p.digOn = -1; p.air = 0; p.vy = 0; p.swept = 0; p.pound = false;
   });
   state.drips.length = 0;
   state.balloon = null;
@@ -300,7 +300,15 @@ function botCastle(p: Player): void {
 function botWaves(p: Player): void {
   const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
   b.shove = false;
-  if (p.air > 0) return; // mid-jump it keeps the way it took off
+  if (p.air > 0) { // mid-jump it keeps the way it took off, and pounds when a rival is close below
+    // only on an attack jump (b.shade 1), and once: when the target is close but not underneath
+    if (b.shade === 1 && !p.pound && p.vy < 0) for (const o of state.players) {
+      if (o === p || !o.alive || o.sea > 0 || o.air > 0) continue;
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (d > tune.stompReach * 0.8 && d < tune.slamReach) { b.shade = 0; if (rng() < 0.6 * lvl.range) b.shove = true; break; }
+    }
+    return;
+  }
   let ix = -p.x * 0.12, iz = -p.z * 0.12; // drift back towards the middle
   let threat = false;
   for (const w of state.waves) {
@@ -316,7 +324,7 @@ function botWaves(p: Player): void {
       if (Math.hypot(tx + c * along, tz + sn * along) > R - 0.8) side = -side;
       ix = -sn * side * 1.5; iz = c * side * 1.5;
     } else if (!w.fumble.includes(p.i) && eta < tune.botJumpLead * (0.75 + rng() * 0.5) && p.air <= 0) {
-      threat = true; b.shove = true;
+      threat = true; b.shove = true; b.shade = 0; // a jump over a wave, not an attack
     }
   }
   // a low wave due at them within a second: they will jump it, so do not jump at them now
@@ -324,15 +332,17 @@ function botWaves(p: Player): void {
     if (w.kind !== 'low') return false;
     const eta = (o.x * Math.cos(w.ang) + o.z * Math.sin(w.ang) - w.s) / w.speed; return eta > 0 && eta < 1;
   });
-  if (!threat && p.air <= 0 && p.cool <= 0) { // a rival close by: jump on them
+  b.t -= STEP; // in Onde b.t is the wait until the next attack jump
+  if (!threat && p.air <= 0 && p.cool <= 0 && b.t <= 0) { // a rival close by: jump on them
     for (const o of state.players) {
       if (o === p || !o.alive || o.sea > 0 || o.air > 0 || jumpsSoon(o)) continue;
       const d = Math.hypot(o.x - p.x, o.z - p.z);
       // a jump carries about its own length forward: take off that far short of them, aiming where they will be
-      if (d > 1.2 && d < 3.2 && rng() < 0.03 * lvl.range) {
+      if (d > 1.2 && d < 3.2) {
+        b.t = tune.botAttackGap * (0.6 + rng() * 0.8) / lvl.range;
         const air = 2 * tune.jumpSpeed / tune.gravity, tx = o.x + o.vx * air - p.x, tz = o.z + o.vz * air - p.z, l = Math.hypot(tx, tz) || 1;
         const k = Math.min(1, l / (tune.moveSpeed * air)); // ease off the stick so the jump lands on them, not past
-        ix = tx / l * k; iz = tz / l * k; b.shove = true; b.ix = ix; b.iz = iz; return;
+        ix = tx / l * k; iz = tz / l * k; b.shove = true; b.shade = 1; b.ix = ix; b.iz = iz; return;
       }
     }
   }
@@ -582,11 +592,15 @@ function updateJump(p: Player, dt: number, press: boolean): void {
     hooks.sfx('jump', p.i); events.push({ type: 'jump', p: p.i });
   }
   if (p.air <= 0) return;
+  // pressed again in the air, past the first part of the rise: a ground pound, straight down
+  if (press && !p.pound && p.vy < tune.jumpSpeed * 0.75) { p.pound = true; p.vy = -tune.poundSpeed; p.vx *= 0.3; p.vz *= 0.3; p.squash = 0.3; hooks.sfx('jump', p.i); }
   p.vy -= tune.gravity * dt; p.air += p.vy * dt;
+  if (p.pound) { p.vx *= Math.exp(-6 * dt); p.vz *= Math.exp(-6 * dt); }
   if (p.air > 0) return;
-  const fall = -p.vy;
-  p.air = 0; p.vy = 0; p.squash = 0.35;
+  const fall = -p.vy, pound = p.pound;
+  p.air = 0; p.vy = 0; p.squash = pound ? 0.55 : 0.35; p.pound = false;
   if (fall < tune.jumpSpeed * 0.8) return; // the bounce off a stomp never stomps again
+  if (pound) slam(p);
   for (const o of state.players) { // a stomp: whoever is right underneath is flattened
     if (o === p || !o.alive || o.sea > 0 || o.air > 0.2 || o.stun > 0 || o.swept > 0 || Math.hypot(o.x - p.x, o.z - p.z) > tune.stompReach) continue;
     o.stun = tune.stompStun; o.squash = 0.6; o.vx *= 0.2; o.vz *= 0.2;
@@ -594,6 +608,19 @@ function updateJump(p: Player, dt: number, press: boolean): void {
     p.vy = tune.jumpSpeed * 0.55; p.air = 0.001; p.vx = (p.x - o.x) / d * 3; p.vz = (p.z - o.z) / d * 3; // and the stomper bounces off to the side
     hooks.sfx('hit'); hooks.fx('hit', p, o); events.push({ type: 'stomp', by: p.i, on: o.i });
     break;
+  }
+}
+/** A ground pound lands: a ring of sand shoves everyone on the ground nearby away and rattles
+ *  them, so they cannot jump straight away. Whoever is right underneath is stomped instead. */
+function slam(p: Player): void {
+  hooks.fx('slam', p); hooks.sfx('slam'); events.push({ type: 'pound', p: p.i });
+  for (const o of state.players) {
+    if (o === p || !o.alive || o.sea > 0 || o.air > 0.3 || o.swept > 0) continue;
+    const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+    if (d <= tune.stompReach || d > tune.slamReach) continue;
+    const k = 1 - (d - tune.stompReach) / (tune.slamReach - tune.stompReach);
+    o.vx += dx / d * tune.slamPush * k; o.vz += dz / d * tune.slamPush * k; o.stun = Math.max(o.stun, tune.slamStun); o.squash = Math.max(o.squash, 0.3);
+    events.push({ type: 'slam', by: p.i, on: o.i });
   }
 }
 function spawnWave(speed: number): void {

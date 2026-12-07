@@ -513,6 +513,12 @@ export function fx(name: FxName, a: Player, b?: Player): void {
       const ang = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 2;
       spawn(puffGeo, i % 2 ? CASTLE_SAND : 0xfbe3a3, c.x, h, c.z, Math.cos(ang) * sp, 2 + Math.random() * 3, Math.sin(ang) * sp, 0.5, 10, 0.6);
     }
+  } else if (name === 'slam') { // a ring of sand thrown up all round the landing
+    for (let i = 0; i < 18; i++) {
+      const ang = i / 18 * Math.PI * 2, sp = 3.2 + Math.random();
+      spawn(puffGeo, i % 2 ? 0xfbe3a3 : CASTLE_SAND, a.x + Math.cos(ang) * 0.4, 0.12, a.z + Math.sin(ang) * 0.4, Math.cos(ang) * sp, 1.2 + Math.random(), Math.sin(ang) * sp, 0.4, 8, 0.8);
+    }
+    shake = Math.max(shake, tune.shakeOnHit * 0.5);
   } else if (name === 'drop') {
     burst(a.x, 1.2, a.z, 8, [CASTLE_SAND, 0xfbe3a3], 2.5);
   } else if (name === 'melted') {

@@ -112,7 +112,7 @@ function drawHud(): void {
     }
     const out = p.out === 'popped' ? 'scoppiato' : p.out === 'flown' ? 'volato via' : p.out === 'washed' ? 'travolto' : p.char === 'gelato' ? 'sciolto' : 'cotto';
     const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : st.mode === 'onde'
-      ? (p.air > 0 ? 'in volo!' : p.stun > 0 ? 'schiacciato!' : '')
+      ? (p.air > 0 ? (p.pound ? 'schianto!' : 'in volo!') : p.swept > 0 ? 'travolto!' : p.stun > tune.slamStun + 0.01 ? 'schiacciato!' : p.stun > 0 ? 'frastornato!' : '')
       : st.mode === 'castelli'
       ? (p.dig > 0 ? 'scava…' : p.carry > 0 ? 'portalo!' : p.stun > 0 ? 'bonk!' : '')
       : st.mode === 'palloncino'
@@ -412,7 +412,7 @@ const scenes: Record<string, Scene> = {
       drawCastleLabels(); drawLabels(); drawHud(); drawTouch();
       if (scene === 'play') { drawRoundButton(pauseButton, 'pause'); drawRoundButton(fsButton, 'full'); }
       if (st.phase === 'intro') {
-        const sub = st.mode === 'onde' ? 'Basse: saltale · Alte: scansale dalla striscia blu · Atterra sugli altri per schiacciarli'
+        const sub = st.mode === 'onde' ? 'Basse: saltale · Alte: scansale dalla striscia blu · In aria premi di nuovo: schianto!'
           : st.mode === 'castelli' ? teamsLine()
           : st.mode === 'palloncino' ? 'Passalo con una spinta prima che scoppi'
           : `Round ${st.round}${st.round >= tune.lateSunRound ? ' · il sole picchia più forte' : st.round > 1 ? ' · ombre più piccole' : ''}`;

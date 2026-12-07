@@ -49,6 +49,8 @@ export interface Player {
   dig: number; digOn: number;
   /** Onde: height off the sand and vertical speed (a jump); s left being carried off by a high wave. */
   air: number; vy: number; swept: number;
+  /** Onde: diving down in a ground pound (the action pressed again mid-air). */
+  pound: boolean;
 }
 
 export type OutReason = 'melted' | 'popped' | 'flown' | 'washed';
@@ -136,9 +138,9 @@ export interface State {
 
 export interface GameEvent { type: string; [k: string]: unknown }
 
-export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw' | 'jump' | 'wave';
+export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw' | 'jump' | 'wave' | 'slam';
 /** Moments the view and sound dress up: a shove's dash, a landed hit, a gelato melted away. */
-export type FxName = 'shove' | 'hit' | 'melted' | 'pop' | 'pass' | 'pour' | 'dig' | 'drop';
+export type FxName = 'shove' | 'hit' | 'melted' | 'pop' | 'pass' | 'pour' | 'dig' | 'drop' | 'slam';
 
 /** What the options menu sets. */
 export type Games = 'alternati' | 'ombra' | 'palloncino' | 'castelli' | 'onde';

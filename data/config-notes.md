@@ -88,6 +88,10 @@
 - `jumpCooldown`: s from one jump to the next
 - `jumpClear`: units off the sand that clear a low wave
 - `stompReach`: units from someone's middle that a landing still flattens them
+- `poundSpeed`: units/s straight down in a ground pound (the action pressed again mid-air)
+- `slamReach`: units around a ground pound's landing that the ring of sand reaches (past stompReach)
+- `slamPush`: units/s it shoves someone at its inner edge, fading to 0 at its outer edge
+- `slamStun`: s it rattles them: no moving, no jumping
 - `stompStun`: s stunned by someone landing on you
 - `waveFirst`: s to the round's first wave
 - `waveEvery`: s between waves at the start; it shrinks by `waveRamp` each second down to `waveEveryMin`
@@ -100,6 +104,7 @@
 - `lowStun`: s stunned by a low wave
 - `bandGrow`: share a high wave's strip widens each second of the round
 - `botReact`: s before a wave arrives that a normal bot starts to react (easy ones later, tough ones sooner)
+- `botAttackGap`: s between a normal bot's attack jumps at a rival (easy ones wait longer, tough ones less)
 - `botJumpLead`: s before a low wave arrives that a bot jumps
  (looks only: never gameplay)
 - `jellyLean`: units of lean at the top per unit/s² of acceleration: starting tips it back, stopping throws it forward
