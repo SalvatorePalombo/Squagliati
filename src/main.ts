@@ -254,7 +254,10 @@ const scenes: Record<string, Scene> = {
       }
       const ps = st.players, t = st.t;
       ps.forEach((p, i) => { const a = Math.sin(t * 0.8 + i) * 0.5; p.fx = Math.sin(a); p.fz = Math.cos(a); });
-      if (cast.length !== 4) { ps[3].vx = tune.moveSpeed; ps[3].vz = 0; } // the last one walks on the spot
+      if (params.get('motion') === '1') { // run on the spot for 1.2 s, then stop for 1.2 s: the soft-toy springs
+        const run = Math.floor(t / 1.2) % 2 === 0;
+        ps.forEach(p => { p.fx = 1; p.fz = 0; p.vz = 0; p.vx = run ? tune.moveSpeed : 0; }); // side on: the lean shows in profile
+      } else if (cast.length !== 4) { ps[3].vx = tune.moveSpeed; ps[3].vz = 0; } // the last one walks on the spot
       render3d(st); ctx.clearRect(0, 0, W, H);
       (cast.length === 4 ? ps.map(p => p.name) : ['Fresco', 'Al sole', 'Quasi sciolto', 'Cammina']).forEach((l, i) => {
         const [sx, sy] = toScreen(ps[i].x, 0, 0.55); text(l, sx, sy + 18, 22, '#fff7e8', 'center', 'rgba(40,20,10,.85)');

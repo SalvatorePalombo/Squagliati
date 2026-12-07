@@ -156,6 +156,38 @@ interface SeatView {
   splash: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; splashT: number;
   /** A soft dark blob under the character: grounds it on the sand, shrinks as it lifts. */
   shadow: THREE.Mesh;
+  /** The jelly springs that make the whole model move like a soft toy. */
+  jelly: Jelly;
+}
+/** The soft-toy motion, worked on the whole model so it suits any mesh (Hunyuan's included):
+ *  the top lags behind on a spring (lx, lz, in the character's own frame), the body bobs and
+ *  squashes in a hop each step, and breathes standing still. */
+interface Jelly { lx: number; lz: number; vlx: number; vlz: number; sq: number; vsq: number; phase: number; pvx: number; pvz: number; t: number; land: number }
+const newJelly = (): Jelly => ({ lx: 0, lz: 0, vlx: 0, vlz: 0, sq: 0, vsq: 0, phase: 0, pvx: 0, pvz: 0, t: -1, land: 0 });
+const shearM = new THREE.Matrix4(), partM = new THREE.Matrix4(), scaleM = new THREE.Matrix4(), eul = new THREE.Euler(), quat = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+/** Steps the springs to the state's time and returns [hop height, stretch]. */
+function stepJelly(j: Jelly, p: Player, t: number, moving: boolean): [number, number] {
+  let dt = j.t < 0 ? 0 : Math.min(0.05, Math.max(0, t - j.t)); j.t = t;
+  // acceleration in the character's frame: +z is where it faces, +x its left
+  const ax = dt > 0 ? (p.vx - j.pvx) / dt : 0, az = dt > 0 ? (p.vz - j.pvz) / dt : 0; j.pvx = p.vx; j.pvz = p.vz;
+  const alx = ax * p.fz - az * p.fx, alz = ax * p.fx + az * p.fz;
+  const sp = Math.hypot(p.vx, p.vz), run = Math.min(1, sp / tune.moveSpeed);
+  const k = tune.jellyStiff, c = tune.jellyDamp, L = tune.jellyLean;
+  // the top is thrown against the acceleration, and leans a touch into a run
+  const tx = Math.max(-0.35, Math.min(0.35, -alx * L)), tz = Math.max(-0.35, Math.min(0.35, -alz * L + run * 0.06));
+  const wasUp = Math.abs(Math.sin(j.phase)) > 0.2;
+  while (dt > 0) {
+    const h = Math.min(dt, 1 / 120); dt -= h;
+    j.vlx += (k * (tx - j.lx) - c * j.vlx) * h; j.vlz += (k * (tz - j.lz) - c * j.vlz) * h;
+    j.lx += j.vlx * h; j.lz += j.vlz * h;
+    j.vsq += (-k * 1.4 * j.sq - c * 0.8 * j.vsq) * h; j.sq += j.vsq * h;
+    if (moving && run > 0.15) j.phase += h * tune.hopRate * Math.PI * (0.6 + 0.4 * run);
+    else j.phase = Math.abs(Math.sin(j.phase)) < 0.05 ? 0 : j.phase + h * tune.hopRate * Math.PI; // finish the hop on the ground
+  }
+  const up = Math.abs(Math.sin(j.phase));
+  if (wasUp && up <= 0.2 && run > 0.15) j.vsq -= 1.2 * tune.hopHeight * 10; // a squash as it lands
+  const breathe = moving && run > 0.15 ? 0 : Math.sin(t * 2.6 + p.i) * 0.018;
+  return [up * tune.hopHeight * run, 1 + j.sq + breathe + up * 0.05 * run];
 }
 const shadowGeo = new THREE.CircleGeometry(0.62, 24);
 const shadowMat = new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g, w) => {
@@ -175,7 +207,8 @@ function makeSeat(i: number): SeatView {
   splash.rotation.x = -Math.PI / 2; splash.visible = false; scene3.add(splash);
   const shadow = new THREE.Mesh(shadowGeo, shadowMat); shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 2; scene3.add(shadow);
   scene3.add(g);
-  return { g, body, cast, ring, ringM, puddle, splash, splashT: 0, shadow };
+  body.matrixAutoUpdate = false;
+  return { g, body, cast, ring, ringM, puddle, splash, splashT: 0, shadow, jelly: newJelly() };
 }
 const models = [0, 1, 2, 3].map(makeSeat);
 
@@ -401,10 +434,16 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.g.rotation.y = Math.atan2(p.fx, p.fz);
   const sp = Math.hypot(p.vx, p.vz) / tune.moveSpeed;
   const upright = p.alive || flown;
-  m.body.rotation.z = upright ? Math.sin(t * 15 + p.i) * 0.09 * Math.min(1, sp) + (p.stun > 0 ? Math.sin(t * 40) * 0.2 : 0) : Math.PI / 2;
-  m.body.rotation.x = p.dash > 0 ? 0.35 : 0;
-  const q = p.squash; m.body.scale.set(1 + q * 0.6, 1 - q, 1 + q * 0.6);
-  m.body.position.y = upright ? 0 : 0.4;
+  const moving = p.alive && p.sea <= 0 && p.stun <= 0 && p.dash <= 0 && p.dig <= 0 && st.phase !== 'intro';
+  const [hop, stretch] = upright ? stepJelly(m.jelly, p, t, moving) : [0, 1];
+  // a gentle waddle, the lean of a shove, the knock of a hit; then the jelly shear and squash
+  eul.set(p.dash > 0 ? 0.35 : 0, 0, upright ? Math.sin(t * 15 + p.i) * 0.05 * Math.min(1, sp) + (p.stun > 0 ? Math.sin(t * 40) * 0.2 : 0) : Math.PI / 2);
+  const q = p.squash, sy = (1 - q) * stretch, sxz = (1 + q * 0.6) / Math.sqrt(Math.max(0.5, stretch)); // keep the volume
+  partM.compose(v3.set(0, (upright ? 0 : 0.4) + hop, 0), quat.setFromEuler(eul), one);
+  const j = m.jelly, h = c.height || 1;
+  shearM.set(1, upright ? j.lx / h : 0, 0, 0, 0, 1, 0, 0, 0, upright ? j.lz / h : 0, 1, 0, 0, 0, 0, 1); // x and z move with height
+  m.body.matrix.copy(partM).multiply(shearM).multiply(scaleM.makeScale(sxz, sy, sxz));
+  m.body.matrixWorldNeedsUpdate = true;
   { // wilting in the heat: squat and spread as freshness goes; the gelato melts down further
     const f = upright ? freshness(p, st) : 0.6, melt = p.char === 'gelato' ? 1.6 : 1;
     c.root.scale.set(1 + (1 - f) * 0.18 * melt, 1 - (1 - f) * 0.28 * melt, 1 + (1 - f) * 0.18 * melt);

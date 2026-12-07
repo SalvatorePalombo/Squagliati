@@ -81,3 +81,10 @@
 - `digTime`: s rooted digging a level out of someone's castle
 - `botDigWill`: bots dig the leader's castle when it is this share as far as the nearest bucket
 - `teamIntroTime`: s the Castelli intro stays up, long enough to read who plays with whom
+
+## Soft-toy motion (looks only: never gameplay)
+- `jellyLean`: units of lean at the top per unit/s² of acceleration: starting tips it back, stopping throws it forward
+- `jellyStiff`: 1/s² spring stiffness: higher wobbles faster
+- `jellyDamp`: 1/s damping: lower wobbles longer
+- `hopHeight`: units each step lifts the character at full speed
+- `hopRate`: hops per second at full speed

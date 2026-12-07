@@ -57,6 +57,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Gelato: modello Hunyuan 3D dalla concept art di Gemini, ricolorato per giocatore (fragola, menta, limone, mirtillo); al sole si affloscia. Il gelato costruito a forme è stato tolto *(you said: "cancella il tuo gelato lascia solo questo di hunyuan")*
 - [x] Granchio blu con occhiali da sole; nuovo Coccodrillo con cappello di paglia (7 personaggi)
 - [x] Terzo minigioco: Castelli di sabbia a squadre (2 contro 2 dalla classifica, secchielli al centro, lancia o scava il castello avversario), i round girano sui tre giochi *(you said: "e se invece lo rendessimo a squadre?")*
+- [x] Movimento da giocattolo morbido per tutto il cast: la parte alta segue a molla, saltello a ogni passo, respiro da fermi
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
