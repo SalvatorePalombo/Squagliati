@@ -5,7 +5,7 @@ import { tune } from './config';
 import { params } from './hook';
 import { H, W, world } from './screen';
 import { PCOL, PDARK, TCOL } from './game/palette';
-import { buildCast, type CharView } from './cast';
+import { buildCast, type Act, type CharView } from './cast';
 import { MAX_DRIPS } from './game/sim';
 import type { CharKind, FxName, Player, State } from './game/types';
 
@@ -162,12 +162,12 @@ interface SeatView {
 /** The soft-toy motion, worked on the whole model so it suits any mesh (Hunyuan's included):
  *  the top lags behind on a spring (lx, lz, in the character's own frame), the body bobs and
  *  squashes in a hop each step, and breathes standing still. */
-interface Jelly { lx: number; lz: number; vlx: number; vlz: number; sq: number; vsq: number; phase: number; pvx: number; pvz: number; t: number; land: number }
-const newJelly = (): Jelly => ({ lx: 0, lz: 0, vlx: 0, vlz: 0, sq: 0, vsq: 0, phase: 0, pvx: 0, pvz: 0, t: -1, land: 0 });
+interface Jelly { dt: number; lx: number; lz: number; vlx: number; vlz: number; sq: number; vsq: number; phase: number; pvx: number; pvz: number; t: number; land: number }
+const newJelly = (): Jelly => ({ dt: 0, lx: 0, lz: 0, vlx: 0, vlz: 0, sq: 0, vsq: 0, phase: 0, pvx: 0, pvz: 0, t: -1, land: 0 });
 const shearM = new THREE.Matrix4(), partM = new THREE.Matrix4(), scaleM = new THREE.Matrix4(), eul = new THREE.Euler(), quat = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
 /** Steps the springs to the state's time and returns [hop height, stretch]. */
 function stepJelly(j: Jelly, p: Player, t: number, moving: boolean): [number, number] {
-  let dt = j.t < 0 ? 0 : Math.min(0.05, Math.max(0, t - j.t)); j.t = t;
+  let dt = j.t < 0 ? 0 : Math.min(0.05, Math.max(0, t - j.t)); j.t = t; j.dt = dt;
   // acceleration in the character's frame: +z is where it faces, +x its left
   const ax = dt > 0 ? (p.vx - j.pvx) / dt : 0, az = dt > 0 ? (p.vz - j.pvz) / dt : 0; j.pvx = p.vx; j.pvz = p.vz;
   const alx = ax * p.fz - az * p.fx, alz = ax * p.fx + az * p.fz;
@@ -444,6 +444,10 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   shearM.set(1, upright ? j.lx / h : 0, 0, 0, 0, 1, 0, 0, 0, upright ? j.lz / h : 0, 1, 0, 0, 0, 0, 1); // x and z move with height
   m.body.matrix.copy(partM).multiply(shearM).multiply(scaleM.makeScale(sxz, sy, sxz));
   m.body.matrixWorldNeedsUpdate = true;
+  if (c.rig) { // arms, legs, claws and tentacles follow what the character is doing
+    const act: Act = !upright ? 'down' : winning ? 'win' : p.stun > 0 ? 'stun' : p.dash > 0 ? 'shove' : p.dig > 0 ? 'dig' : p.carry > 0 ? 'carry' : 'walk';
+    c.rig({ t, dt: m.jelly.dt || 1 / 60, phase: m.jelly.phase, run: moving ? Math.min(1, sp) : 0, act });
+  }
   { // wilting in the heat: squat and spread as freshness goes; the gelato melts down further
     const f = upright ? freshness(p, st) : 0.6, melt = p.char === 'gelato' ? 1.6 : 1;
     c.root.scale.set(1 + (1 - f) * 0.18 * melt, 1 - (1 - f) * 0.28 * melt, 1 + (1 - f) * 0.18 * melt);

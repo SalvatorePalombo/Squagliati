@@ -15,6 +15,48 @@ export interface CharView {
   skin: THREE.MeshStandardMaterial;
   /** Height of the top of the head at full health. */
   height: number;
+  /** Moves arms, legs, claws and tentacles for a pose (built characters; a model has none yet). */
+  rig?: (p: Pose) => void;
+}
+
+/** What a character is doing, for its limbs. */
+export type Act = 'walk' | 'shove' | 'win' | 'stun' | 'carry' | 'dig' | 'down';
+/** The pose its limbs follow: phase is the step cycle (one hop per half turn), run 0..1. */
+export interface Pose { t: number; dt: number; phase: number; run: number; act: Act }
+
+/** A joint: a group at the shoulder or hip that its limb hangs from. */
+function joint(parent: THREE.Object3D, x: number, y: number, z: number): THREE.Group {
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g;
+}
+/** Eases a joint's rotation toward the target, so a change of pose never snaps. */
+function ease(o: THREE.Object3D, rx: number, rz: number, k: number, ry?: number): void {
+  o.rotation.x += (rx - o.rotation.x) * k; o.rotation.z += (rz - o.rotation.z) * k;
+  if (ry !== undefined) o.rotation.y += (ry - o.rotation.y) * k;
+}
+const easeK = (p: Pose): number => 1 - Math.exp(-p.dt * 16);
+/** An arm's rotation [x, z] for the pose. sx is the side (+1 its left, -1 its right). A hanging
+ *  limb (flipper, wing) points down from the joint; a raised one (the crab's claws) points up:
+ *  they swing outward and forward with opposite signs. amp scales the big gestures. */
+function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] {
+  const o = hang ? sx : -sx, f = hang ? -1 : 1, t = p.t, side = sx > 0 ? 0 : Math.PI;
+  switch (p.act) {
+    case 'shove': return [f * 1.15, -o * 0.15];
+    case 'win': return [0, o * amp * (0.9 + 0.4 * Math.sin(t * 14 + sx))];
+    case 'stun': return [0.4 * Math.sin(t * 19 + sx), o * amp * 0.6 * Math.sin(t * 24 + sx * 1.3)];
+    case 'carry': return [f * 0.15, hang ? o * 2.5 : -o * 0.45];
+    case 'dig': return [f * (0.9 + 0.5 * Math.sin(t * 18 + side)), 0];
+    case 'down': return [0, o * 1.2];
+    default: { // walking: arms swing against the legs; standing they sway a little
+      const sw = Math.sin(p.phase + side + Math.PI);
+      return [f * 0.45 * p.run * sw, o * (0.08 + 0.06 * Math.sin(t * 2.6 + side) * (1 - p.run) + 0.2 * p.run * Math.max(0, sw))];
+    }
+  }
+}
+/** A leg's swing about its hip: alternating steps while it runs, still otherwise. */
+function legSwing(p: Pose, offset: number): number {
+  if (p.act === 'stun') return 0.35 * Math.sin(p.t * 22 + offset);
+  if (p.act === 'win') return 0.3 * Math.sin(p.t * 16 + offset);
+  return 0.55 * p.run * Math.sin(p.phase + offset);
 }
 
 // a soft vinyl-toy look: a little shine, no metal
@@ -36,6 +78,7 @@ function eyes(root: THREE.Object3D, y: number, z: number, spread: number, r: num
 /** The crab of the key art: periwinkle blue, claws up, sunglasses, eyes on stalks. */
 function granchio(): CharView {
   const root = new THREE.Group(), skin = lam(0x6f8cf0, 0.5), dark = lam(0x4f68cf, 0.55);
+  const arms: THREE.Group[] = [], pincers: THREE.Group[] = [], legs: THREE.Group[] = [];
   add(root, sphere(0.45, 20), skin, 0, 0.45, 0, [1.25, 0.78, 1.0]);
   add(root, sphere(0.3, 14), lam(0xa9bcff, 0.5), 0, 0.36, 0.2, [1.3, 0.55, 0.8]); // a paler face
   const smile = add(root, new THREE.TorusGeometry(0.1, 0.022, 6, 14, Math.PI), BLACK, 0, 0.36, 0.47); smile.rotation.z = Math.PI;
@@ -52,27 +95,49 @@ function granchio(): CharView {
     add(root, new THREE.CylinderGeometry(0.035, 0.04, 0.3, 8), dark, sx * 0.14, 0.82, 0.1);
     add(root, sphere(0.085, 12), new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 0.15 }), sx * 0.14, 1.0, 0.1);
     add(root, sphere(0.025, 6), WHITE, sx * 0.14 + 0.03, 1.04, 0.17);
-    // claws raised high
-    const arm = add(root, new THREE.CylinderGeometry(0.07, 0.08, 0.5, 8), dark, sx * 0.62, 0.7, 0.12); arm.rotation.z = -sx * 0.55;
-    add(root, sphere(0.22, 14), skin, sx * 0.8, 1.02, 0.16, [0.9, 1.15, 0.8]);
-    const pin = add(root, new THREE.ConeGeometry(0.09, 0.26, 8), skin, sx * 0.72, 1.28, 0.16); pin.rotation.z = sx * 0.4;
-    for (let k = 0; k < 3; k++) { const leg = add(root, new THREE.CylinderGeometry(0.045, 0.035, 0.42, 6), dark, sx * 0.55, 0.2, -0.22 + k * 0.18); leg.rotation.z = sx * 1.1; }
+    // claws raised high, on a shoulder joint; the pincer on its own hinge snaps
+    const sh = joint(root, sx * 0.49, 0.49, 0.12); arms.push(sh);
+    add(sh, new THREE.CylinderGeometry(0.07, 0.08, 0.5, 8), dark, sx * 0.13, 0.21, 0).rotation.z = -sx * 0.55;
+    add(sh, sphere(0.22, 14), skin, sx * 0.31, 0.53, 0.04, [0.9, 1.15, 0.8]);
+    const hinge = joint(sh, sx * 0.28, 0.67, 0.04); hinge.rotation.z = sx * 0.4; pincers.push(hinge);
+    add(hinge, new THREE.ConeGeometry(0.09, 0.26, 8), skin, 0, 0.13, 0);
+    for (let k = 0; k < 3; k++) {
+      const hip = joint(root, sx * 0.36, 0.29, -0.22 + k * 0.18); legs.push(hip);
+      add(hip, new THREE.CylinderGeometry(0.045, 0.035, 0.42, 6), dark, sx * 0.19, -0.095, 0).rotation.z = sx * 1.1;
+    }
   }
-  return { kind: 'granchio', root, skin, height: 1.35 };
+  const rig = (p: Pose): void => {
+    const k = easeK(p);
+    arms.forEach((a, i) => { const [rx, rz] = armPose(p, i ? -1 : 1, false, 0.45); ease(a, rx, rz, k); });
+    // the pincers snap: fast when it wins or shoves, now and then when it walks
+    const snap = p.act === 'win' || p.act === 'shove' || p.act === 'stun' ? Math.abs(Math.sin(p.t * 18)) : Math.max(0, Math.sin(p.t * 3.1)) ** 8;
+    pincers.forEach((h, i) => { const sx = i ? -1 : 1; h.rotation.z = sx * (0.4 + snap * 0.7); });
+    // six legs scuttle in two alternating sets of three
+    legs.forEach((h, i) => { const sx = i < 3 ? 1 : -1, sw = legSwing(p, (i % 2) * Math.PI + (sx > 0 ? 0 : Math.PI)); ease(h, sw, sx * Math.abs(sw) * 0.4, k); });
+  };
+  return { kind: 'granchio', root, skin, height: 1.35, rig };
 }
 
 function pinguino(): CharView {
   const root = new THREE.Group(), skin = lam(0x34426a), orange = lam(0xff9a2e);
   add(root, sphere(0.45, 18), skin, 0, 0.66, 0, [1, 1.4, 0.95]);
-  add(root, sphere(0.37, 16), lam(0xf4f1e8), 0, 0.6, 0.2, [0.85, 1.15, 0.6]);
-  for (const sx of [-1, 1]) {
-    const fl = add(root, sphere(0.2, 10), skin, sx * 0.47, 0.72, 0, [0.35, 1, 0.8]); fl.rotation.z = sx * 0.4;
-    add(root, sphere(0.13, 10), orange, sx * 0.15, 0.05, 0.14, [1, 0.4, 1.5]);
+  add(root, sphere(0.37, 16), lam(0xf4f1e8), 0, 0.6, 0.25, [0.85, 1.15, 0.6]); // the belly sits proud of the body, so the two never flicker
+  const flips: THREE.Group[] = [], feet: THREE.Group[] = [];
+  for (const sx of [1, -1]) {
+    const sh = joint(root, sx * 0.4, 0.92, 0); flips.push(sh);
+    add(sh, sphere(0.2, 10), skin, sx * 0.07, -0.2, 0, [0.35, 1, 0.8]).rotation.z = sx * 0.4;
+    const hip = joint(root, sx * 0.15, 0.12, 0.02); feet.push(hip);
+    add(hip, sphere(0.13, 10), orange, 0, -0.07, 0.12, [1, 0.4, 1.5]);
   }
   const beak = add(root, new THREE.ConeGeometry(0.09, 0.26, 10), orange, 0, 1.0, 0.46); beak.rotation.x = Math.PI / 2;
   for (const sx of [-1, 1]) add(root, sphere(0.13, 10), lam(0xf4f1e8), sx * 0.14, 1.12, 0.27, [1, 1.1, 0.5]); // white eye patches, readable from above
   eyes(root, 1.13, 0.33, 0.14, 0.075);
-  return { kind: 'pinguino', root, skin, height: 1.35 };
+  const rig = (p: Pose): void => {
+    const k = easeK(p);
+    flips.forEach((f, i) => { const [rx, rz] = armPose(p, i ? -1 : 1, true); ease(f, rx, rz, k); });
+    feet.forEach((h, i) => ease(h, legSwing(p, i * Math.PI), 0, k));
+  };
+  return { kind: 'pinguino', root, skin, height: 1.35, rig };
 }
 
 function cocco(): CharView {
@@ -85,7 +150,22 @@ function cocco(): CharView {
   umb.rotation.z = 0.15;
   for (const [x, y] of [[-0.25, 0.75], [0.28, 0.8], [0.05, 0.25]]) add(root, sphere(0.04, 6), lam(0x3b2414), x, y, Math.sqrt(Math.max(0, 0.25 - x * x - (y - 0.5) ** 2)) * 0.98);
   eyes(root, 0.6, 0.43, 0.15, 0.085);
-  return { kind: 'cocco', root, skin, height: 1.5 };
+  // stubby feet that patter, little arms, and the straw and umbrella that bob as it runs
+  const feet: THREE.Group[] = [], arms: THREE.Group[] = [], cream = lam(0xfff1dc);
+  for (const sx of [1, -1]) {
+    const hip = joint(root, sx * 0.2, 0.12, 0.05); feet.push(hip);
+    add(hip, sphere(0.12, 10), cream, 0, -0.08, 0.08, [1, 0.55, 1.4]);
+    const sh = joint(root, sx * 0.46, 0.52, 0.05); arms.push(sh);
+    add(sh, sphere(0.08, 8), cream, sx * 0.04, -0.16, 0, [0.8, 1.6, 0.8]);
+  }
+  const rig = (p: Pose): void => {
+    const k = easeK(p);
+    feet.forEach((h, i) => ease(h, legSwing(p, i * Math.PI), 0, k));
+    arms.forEach((a, i) => { const [rx, rz] = armPose(p, i ? -1 : 1, true); ease(a, rx, rz, k); });
+    straw.rotation.z = -0.3 + Math.sin(p.phase * 2) * 0.12 * p.run + (p.act === 'stun' ? Math.sin(p.t * 25) * 0.25 : 0);
+    umb.rotation.y += p.dt * (p.act === 'win' ? 14 : 1 + p.run * 5); // the cocktail umbrella spins
+  };
+  return { kind: 'cocco', root, skin, height: 1.5, rig };
 }
 
 function paperella(): CharView {
@@ -94,23 +174,51 @@ function paperella(): CharView {
   add(root, sphere(0.3, 16), skin, 0, 0.95, 0.18);
   add(root, sphere(0.14, 12), orange, 0, 0.9, 0.48, [1.3, 0.45, 1.4]);
   const tail = add(root, new THREE.ConeGeometry(0.15, 0.32, 10), skin, 0, 0.6, -0.6); tail.rotation.x = -2.2;
-  for (const sx of [-1, 1]) add(root, sphere(0.22, 12), wing, sx * 0.48, 0.48, -0.05, [0.3, 0.7, 1.1]);
+  const wings: THREE.Group[] = [], feet: THREE.Group[] = [];
+  for (const sx of [1, -1]) {
+    const sh = joint(root, sx * 0.44, 0.62, -0.05); wings.push(sh);
+    add(sh, sphere(0.22, 12), wing, sx * 0.04, -0.14, 0, [0.3, 0.7, 1.1]);
+    const hip = joint(root, sx * 0.18, 0.1, 0.05); feet.push(hip);
+    add(hip, sphere(0.12, 10), orange, 0, -0.07, 0.1, [1.1, 0.35, 1.5]);
+  }
   eyes(root, 1.03, 0.4, 0.12, 0.065);
-  return { kind: 'paperella', root, skin, height: 1.3 };
+  const rig = (p: Pose): void => {
+    const k = easeK(p);
+    // running, the wings flap; otherwise they follow the pose like arms
+    wings.forEach((w, i) => {
+      const sx = i ? -1 : 1, [rx, rz] = armPose(p, sx, true, 1.2);
+      ease(w, rx, p.act === 'walk' && p.run > 0.3 ? sx * (0.3 + 0.6 * Math.abs(Math.sin(p.t * 16))) : rz, p.act === 'walk' ? 0.6 : k);
+    });
+    feet.forEach((h, i) => ease(h, legSwing(p, i * Math.PI), 0, k));
+    tail.rotation.z = Math.sin(p.t * (p.act === 'win' ? 18 : 5)) * (0.15 + 0.25 * p.run);
+  };
+  return { kind: 'paperella', root, skin, height: 1.3, rig };
 }
 
 function polpo(): CharView {
   const root = new THREE.Group(), skin = lam(0xc77dff), spot = lam(0xe2b8ff);
   add(root, sphere(0.45, 18), skin, 0, 0.88, 0, [1, 1.15, 1]);
   for (const [x, y, z] of [[-0.2, 1.25, -0.25], [0.25, 1.15, -0.28], [0.32, 0.95, 0.18]]) add(root, sphere(0.06, 8), spot, x, y, z);
+  const tent: THREE.Group[] = [];
   for (let k = 0; k < 6; k++) {
     const a = k / 6 * Math.PI * 2 + 0.3, arm = new THREE.Group();
-    arm.position.set(Math.sin(a) * 0.28, 0.42, Math.cos(a) * 0.28); arm.rotation.y = a; root.add(arm);
+    arm.position.set(Math.sin(a) * 0.28, 0.42, Math.cos(a) * 0.28); arm.rotation.order = 'YXZ'; arm.rotation.y = a; root.add(arm); tent.push(arm);
     const seg = add(arm, new THREE.CylinderGeometry(0.06, 0.1, 0.5, 8), skin, 0, -0.12, 0.16); seg.rotation.x = 1.1;
     add(arm, sphere(0.07, 8), skin, 0, -0.22, 0.38);
   }
   eyes(root, 0.95, 0.36, 0.16, 0.11);
-  return { kind: 'polpo', root, skin, height: 1.45 };
+  const rig = (p: Pose): void => {
+    const k = easeK(p);
+    tent.forEach((arm, i) => {
+      // a wave runs round the tentacles; running they paddle in turn, winning they fly up
+      const wave = Math.sin(p.t * 3.2 + i * 1.05) * 0.18, paddle = Math.sin(p.phase + i * Math.PI / 3) * 0.45 * p.run;
+      const lift = p.act === 'win' ? -0.7 + Math.sin(p.t * 14 + i) * 0.25 : p.act === 'stun' ? Math.sin(p.t * 25 + i * 2) * 0.5
+        : p.act === 'shove' ? (Math.abs(Math.sin(arm.rotation.y)) < 0.9 && Math.cos(arm.rotation.y) > 0 ? -0.8 : 0.2)
+        : p.act === 'carry' ? -0.35 : p.act === 'down' ? 0.5 : 0;
+      arm.rotation.x += (wave + paddle + lift - arm.rotation.x) * k;
+    });
+  };
+  return { kind: 'polpo', root, skin, height: 1.45, rig };
 }
 
 // ---- Characters made with Hunyuan 3D from the Gemini art, kept in the code ---------------------

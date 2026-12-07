@@ -254,9 +254,13 @@ const scenes: Record<string, Scene> = {
       }
       const ps = st.players, t = st.t;
       ps.forEach((p, i) => { const a = Math.sin(t * 0.8 + i) * 0.5; p.fx = Math.sin(a); p.fz = Math.cos(a); });
-      if (params.get('motion') === '1') { // run on the spot for 1.2 s, then stop for 1.2 s: the soft-toy springs
-        const run = Math.floor(t / 1.2) % 2 === 0;
-        ps.forEach(p => { p.fx = 1; p.fz = 0; p.vz = 0; p.vx = run ? tune.moveSpeed : 0; }); // side on: the lean shows in profile
+      if (params.get('motion') === '1') { // 1.2 s each: run on the spot, stop, then (with ?acts=1) shove, stunned, carry, dig
+        const seg = Math.floor(t / 1.2) % (params.get('acts') === '1' ? 6 : 2), run = seg === 0;
+        const front = params.get('front') === '1';
+        ps.forEach(p => {
+          p.fx = front ? 0 : 1; p.fz = front ? 1 : 0; p.vz = 0; p.vx = run ? tune.moveSpeed : 0; // side on: the lean shows in profile
+          p.dash = seg === 2 ? 0.1 : 0; p.stun = seg === 3 ? 0.2 : 0; p.carry = seg === 4 ? 1 : 0; p.dig = seg === 5 ? 0.2 : 0;
+        });
       } else if (cast.length !== 4) { ps[3].vx = tune.moveSpeed; ps[3].vz = 0; } // the last one walks on the spot
       render3d(st); ctx.clearRect(0, 0, W, H);
       (cast.length === 4 ? ps.map(p => p.name) : ['Fresco', 'Al sole', 'Quasi sciolto', 'Cammina']).forEach((l, i) => {
