@@ -1,0 +1,3 @@
+origin: generated in code (three.js primitives and canvas textures); vendor/three.js r158 MIT
+models/gelato-hd.glb: generated with Hunyuan 3D (Tencent) by the owner from Gemini concept art; reduced with gltf-transform (18k triangles, 1024 webp textures). Check both services' terms before any commercial use.
+models/coccodrillo-hd.glb: generated with Hunyuan 3D (Tencent) by the owner from Gemini concept art; reduced with gltf-transform (18k triangles, 1024 webp textures). Check both services' terms before any commercial use.

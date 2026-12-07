@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squagliati</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a9fb5; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  #wrap { position: fixed; inset: 0; }
+  #wrap canvas { position: absolute; left: 0; top: 0; display: block; }
+  #game { touch-action: none; -webkit-user-select: none; user-select: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="world"></canvas><canvas id="game"></canvas></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

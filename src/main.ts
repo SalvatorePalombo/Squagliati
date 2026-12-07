@@ -1,0 +1,469 @@
+// Squagliati: four gelati fight over the shade on a beach under a moving sun.
+// The page: scenes, the HUD and the loop. The match is in game/sim.ts, its pure rules in
+// game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
+import { CONFIG, tune } from './config';
+import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { clock, install, manual, params, seedFrom } from './hook';
+import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
+import { H, W, arrow2d, balloonIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { charTop, closeCamera, fx, render3d, sizeRenderer, splashAt, toScreen } from './world';
+import { CHARS, PCSS } from './game/palette';
+import { STEP } from './game/rules';
+import * as sim from './game/sim';
+import type { BotLevel, Ctrl, Games } from './game/types';
+
+const TITLE = 'Squagliati';
+const CONTROLS = [
+  'G1: WASD per muoversi, Spazio per spingere',
+  'G2: frecce per muoversi, Invio per spingere',
+  'G3 e G4: gamepad, levetta e tasto A',
+  'P: pausa · M: audio · F: schermo intero · O: opzioni',
+];
+
+// ---- Options: kept in this browser only ------------------------------------------------------
+const GAMES: Games[] = ['alternati', 'ombra', 'palloncino'];
+const GAMES_NAME: Record<Games, string> = { alternati: 'Alternati', ombra: 'Solo Ombra contesa', palloncino: 'Solo Palloncino' };
+const BOTS: BotLevel[] = ['facili', 'normali', 'tosti'];
+const BOTS_NAME: Record<BotLevel, string> = { facili: 'Facili', normali: 'Normali', tosti: 'Tosti' };
+const SAVE_KEY = 'squagliati.settings';
+function loadSettings(): void {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (!v) return;
+    if (Number.isInteger(v.wins) && v.wins >= 1 && v.wins <= 5) sim.settings.wins = v.wins;
+    if (GAMES.includes(v.games)) sim.settings.games = v.games;
+    if (BOTS.includes(v.bots)) sim.settings.bots = v.bots;
+    if (typeof v.volume === 'number' && v.volume >= 0 && v.volume <= 1) sim.settings.volume = v.volume;
+  } catch { /* no storage here: the defaults stand */ }
+}
+function saveSettings(): void { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sim.settings)); } catch { /* not kept */ } }
+const cycle = <T,>(list: T[], v: T, d: number): T => list[(list.indexOf(v) + d + list.length) % list.length];
+const OPTION_ROWS = [
+  { label: 'Round da vincere', show: () => `${sim.settings.wins}`, change: (d: number) => { sim.settings.wins = Math.min(5, Math.max(1, sim.settings.wins + d)); } },
+  { label: 'Minigiochi', show: () => GAMES_NAME[sim.settings.games], change: (d: number) => { sim.settings.games = cycle(GAMES, sim.settings.games, d); } },
+  { label: 'Bot', show: () => BOTS_NAME[sim.settings.bots], change: (d: number) => { sim.settings.bots = cycle(BOTS, sim.settings.bots, d); } },
+  { label: 'Volume', show: () => `${Math.round(sim.settings.volume * 100)}%`, change: (d: number) => { sim.settings.volume = Math.round(Math.min(1, Math.max(0, sim.settings.volume + d * 0.1)) * 10) / 10; setVolume(sim.settings.volume); } },
+];
+let optSel = 0, optPadY = 0, optPadX = 0;
+const OPT = { w: 640, rowH: 64, top: 200 };
+const optLeft = (): number => W / 2 - OPT.w / 2;
+const optButton = (): { x: number; y: number; w: number; h: number } => ({ x: W - 210, y: 196, w: 180, h: 48 });
+const inBox = (b: { x: number; y: number; w: number; h: number }): boolean => tap.on && tap.x >= b.x && tap.x <= b.x + b.w && tap.y >= b.y && tap.y <= b.y + b.h;
+function summary(): string { const st = sim.settings; return `Primo a ${st.wins} · ${GAMES_NAME[st.games]} · Bot ${BOTS_NAME[st.bots].toLowerCase()}`; }
+
+sim.setHooks({ humanInput, sfx, splash: splashAt, fx });
+const { seats, events } = sim;
+let joinT = -1;
+let scene = '';
+
+// ---- HUD -------------------------------------------------------------------------------------
+function drawLabels(): void {
+  for (const p of sim.state.players) {
+    if (p.sea > 0 && p.sea > tune.seaRespawn - 0.2) continue;
+    if (p.out === 'flown') continue;
+    const top = p.alive ? charTop(p, sim.state) + 0.25 + p.lift * 1.6 : 1.2;
+    const [sx, sy] = toScreen(p.x, top + (p.sea > 0 ? -1.4 : 0), p.z);
+    const c = PCSS[p.i], w = p.tag === 'BOT' ? 52 : 40;
+    rrect(sx - w / 2, sy - 30, w, 24, 8, 'rgba(40,20,10,.75)', c);
+    text(p.tag, sx, sy - 18, 16, c);
+    ctx.beginPath(); ctx.moveTo(sx - 7, sy - 6); ctx.lineTo(sx + 7, sy - 6); ctx.lineTo(sx, sy + 2); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+    if (!p.alive) text(p.out === 'popped' ? 'scoppiato!' : p.char === 'gelato' ? 'squagliato' : 'cotto!', sx, sy + 16, 16, '#fff', 'center', 'rgba(40,20,10,.8)');
+  }
+}
+function drawHud(): void {
+  // the four cards need 1240 logical px: on a narrower screen the card row scales down to fit
+  const k = Math.min(1, W / 1240), HW = W / k;
+  ctx.save(); ctx.scale(k, k);
+  const st = sim.state, ps = st.players, cw = 292, gap = 12, x0 = (HW - (cw * 4 + gap * 3)) / 2;
+  ps.forEach((p, i) => {
+    const x = x0 + i * (cw + gap), y = 10;
+    rrect(x, y, cw, 64, 12, 'rgba(48,24,12,.72)', p.alive ? PCSS[i] : 'rgba(255,255,255,.25)');
+    rrect(x + 8, y + 8, 10, 48, 5, PCSS[i]);
+    text(`${p.name} · ${p.tag}`, x + 28, y + 21, 18, '#fff7e8', 'left');
+    for (let k = 0; k < sim.settings.wins; k++) star2d(x + cw - 22 - (sim.settings.wins - 1 - k) * 26, y + 21, 10, k < p.wins ? '#ffd23f' : 'rgba(255,255,255,.18)');
+    const hps = tune.hpPerScoop, n = Math.ceil(p.hpMax / hps);
+    const bl = st.balloon, holds = st.mode === 'palloncino' && bl && bl.holder === p.i && p.alive;
+    if (st.mode === 'palloncino') {
+      if (holds) { // the balloon and how high it has lifted them
+        balloonIcon(x + 38, y + 44, 10);
+        rrect(x + 58, y + 40, 120, 12, 6, 'rgba(255,255,255,.15)');
+        rrect(x + 58, y + 40, 6 + 114 * p.lift, 12, 6, p.lift > tune.liftDrift ? '#ff7a5c' : '#9fd8ff');
+      }
+    } else for (let k = 0; k < n; k++) { // freshness, one segment a scoop's worth
+      const f = Math.max(0, Math.min(1, (p.hp - k * hps) / hps));
+      rrect(x + 30 + k * 34, y + 40, 30, 12, 5, 'rgba(255,255,255,.15)');
+      if (f > 0) rrect(x + 30 + k * 34, y + 40, Math.max(8, 30 * f), 12, 5, PCSS[i]);
+    }
+    const out = p.out === 'popped' ? 'scoppiato' : p.out === 'flown' ? 'volato via' : p.char === 'gelato' ? 'sciolto' : 'cotto';
+    const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : st.mode === 'palloncino'
+      ? (holds ? 'passalo!' : bl && bl.lastFrom === p.i && bl.immune > 0 ? 'al sicuro' : '')
+      : p.inShade ? 'all\'ombra' : (st.phase === 'fight' ? 'al sole!' : '');
+    text(status, x + cw - 14, y + 46, 16, p.inShade || (st.mode === 'palloncino' && !holds) ? '#9fc4ff' : '#ffb36b', 'right');
+    if (p.helped) { // a gold tab under the card, so it never crowds the status line
+      rrect(x + 22, y + 60, 112, 24, 8, '#ffd23f', 'rgba(60,30,10,.6)');
+      text(st.mode === 'palloncino' ? 'più veloce' : 'più resistente', x + 78, y + 72, 15, '#3a1d08');
+    }
+  });
+  ctx.restore();
+  rrect(W / 2 - 175, H - 50, 350, 38, 12, 'rgba(48,24,12,.6)');
+  if (st.mode === 'ombra') sun2d(W / 2 - 148, H - 31, 11, st.heat || 1); else balloonIcon(W / 2 - 148, H - 33, 10);
+  text(`Round ${st.round} · ${st.mode === 'ombra' ? 'Ombra contesa' : 'Palloncino'}`, W / 2 + 14, H - 31, 19, '#fff7e8');
+}
+function bigMsg(s: string, color: string, sub?: string): void {
+  text(s, W / 2, H / 2 - 20, 64, color, 'center', 'rgba(60,25,10,.85)');
+  if (sub) text(sub, W / 2, H / 2 + 36, 26, '#fff7e8', 'center', 'rgba(60,25,10,.85)');
+}
+function drawBoard(): void {
+  const ps = sim.state.players;
+  rrect(W / 2 - 300, H / 2 - 170, 600, 340, 24, 'rgba(48,24,12,.86)', '#ffd23f');
+  text('Classifica', W / 2, H / 2 - 128, 36, '#ffd23f');
+  const order = [...ps].sort((a, b) => b.wins - a.wins);
+  order.forEach((p, k) => {
+    const y = H / 2 - 66 + k * 58;
+    rrect(W / 2 - 250, y - 22, 500, 46, 12, 'rgba(255,255,255,.07)');
+    rrect(W / 2 - 232, y - 9, 24, 18, 9, PCSS[p.i]);
+    text(`${p.name} · ${p.tag}`, W / 2 - 194, y, 22, '#fff7e8', 'left');
+    for (let s = 0; s < sim.settings.wins; s++) star2d(W / 2 + 136 + s * 32, y, 13, s < p.wins ? '#ffd23f' : 'rgba(255,255,255,.18)');
+  });
+  const minW = Math.min(...ps.map(q => q.wins));
+  if (Math.max(...ps.map(q => q.wins)) > minW) text('Chi è ultimo ha un aiuto nel prossimo round', W / 2, H / 2 + 150, 18, '#ffe9a8');
+}
+function drawTouch(): void {
+  if (!touch.used || !sim.state.players.some(p => p.ctrl === 't')) return;
+  ctx.globalAlpha = 0.55;
+  if (touch.stickId !== null) {
+    ctx.beginPath(); ctx.arc(touch.ox, touch.oy, 70, 0, Math.PI * 2); ctx.strokeStyle = '#fff7e8'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(touch.ox + touch.x * 70, touch.oy + touch.z * 70, 30, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
+  } else text('trascina qui per muoverti', 190, H - 90, 18, '#fff7e8', 'center', 'rgba(40,20,10,.8)');
+  ctx.beginPath(); ctx.arc(W - 150, H - 140, touch.btnDown ? 62 : 70, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
+  ctx.globalAlpha = 1; text('SPINGI', W - 150, H - 140, 24, '#2b1a12');
+}
+
+// ---- On-screen buttons: pause and full screen ----------------------------------------------------
+const BTN_R = 28;
+const fsButton = {
+  get x() { return scene === 'title' ? W - 250 : W - 112; },
+  get y() { return scene === 'title' ? 220 : 122; },
+  r: BTN_R,
+  enabled: () => scene === 'title' || scene === 'play' || scene === 'pause',
+  act: () => { toggleFullscreen(); sfx('menu'); },
+};
+const pauseButton = {
+  get x() { return W - 48; }, y: 122, r: BTN_R,
+  enabled: () => scene === 'play',
+  act: () => { scene = 'pause'; pauseSel = 0; sfx('menu'); },
+};
+uiButtons.push(fsButton, pauseButton);
+function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' | 'full'): void {
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(48,24,12,.72)'; ctx.fill();
+  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#fff7e8'; ctx.strokeStyle = '#fff7e8'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+  if (icon === 'pause') { rrect(b.x - 9, b.y - 10, 6, 20, 2, '#fff7e8'); rrect(b.x + 3, b.y - 10, 6, 20, 2, '#fff7e8'); return; }
+  const k = 10, l = 6, inward = !!document.fullscreenElement; // corners out to enter, in to leave
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const cx = b.x + sx * k, cy = b.y + sy * k, d = inward ? 1 : -1;
+    ctx.beginPath(); ctx.moveTo(cx + sx * d * l, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + sy * d * l); ctx.stroke();
+  }
+}
+let pauseSel = 0;
+const PAUSE_ITEMS = ['Riprendi', 'Esci al titolo'];
+const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 130, y: H / 2 + 40 + i * 72, w: 260, h: 58 });
+function toTitle(): void { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
+
+// ---- Scenes ----------------------------------------------------------------------------------
+type Scene = { update(dt: number): void; draw(): void };
+function poseLineup(xs: number[], t: number): void {
+  const st = sim.state;
+  if (!st.players.length || st.players.length !== xs.length || st.phase !== 'lineup' || st.players.some((p, i) => p.char !== sim.chars[i])) {
+    st.players = xs.map((x, i) => Object.assign(sim.makePlayer(i), { x, z: 1.2, fx: 0, fz: 1, hp: tune.hpPerScoop * 3, hpMax: tune.hpPerScoop * 3 }));
+    st.phase = 'lineup';
+  }
+  st.players.forEach((p, i) => { p.fx = Math.sin(Math.sin(t * 1.3 + i) * 0.5); p.fz = Math.cos(Math.sin(t * 1.3 + i) * 0.5); });
+}
+const SEAT_X = [-4.5, -1.5, 1.5, 4.5];
+
+// ---- Character select: people pick, bots get one at random --------------------------------------
+const ready = [false, false, false, false];
+const selPadX = [0, 0];
+const CARD = { w: 140, h: 104 };
+function cardAt(i: number): { x: number; y: number; w: number; h: number } {
+  const [sx, sy] = toScreen(SEAT_X[i], 0, 2.3);
+  return { x: sx - CARD.w / 2, y: sy + 4, w: CARD.w, h: CARD.h };
+}
+const readyBox = (i: number): { x: number; y: number; w: number; h: number } => { const c = cardAt(i); return { x: c.x + 14, y: c.y + 62, w: c.w - 28, h: 32 }; };
+function selectInput(i: number): { d: number; ok: boolean } {
+  const c = seats[i];
+  if (c === 'k0') return { d: (pressed('KeyD') ? 1 : 0) - (pressed('KeyA') ? 1 : 0), ok: pressed('Space') };
+  if (c === 'k1') return { d: (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0), ok: pressed('Enter') || pressed('NumpadEnter') };
+  if (c === 't') {
+    if (!tap.on) return { d: 0, ok: false };
+    if (inBox(readyBox(i))) return { d: 0, ok: true };
+    const b = cardAt(i);
+    return inBox({ ...b, h: 60 }) ? { d: tap.x < b.x + b.w / 2 ? -1 : 1, ok: false } : { d: 0, ok: false };
+  }
+  if (c === 'p0' || c === 'p1') {
+    const k = +c[1], px = pads[k].x, sgn = px > 0.6 ? 1 : px < -0.6 ? -1 : 0;
+    let d = 0; if (sgn !== selPadX[k]) { d = sgn; selPadX[k] = sgn; }
+    return { d, ok: pads[k].aHit };
+  }
+  return { d: 0, ok: false };
+}
+const HINT: Record<string, string> = { k0: 'A e D', k1: 'frecce', t: 'tocca i lati', p0: 'levetta', p1: 'levetta' };
+const scenes: Record<string, Scene> = {
+  // a close look at the gelato as it melts (?scene=showcase): a check and a preview, never in play
+  showcase: {
+    update(dt) { sim.state.t += dt; },
+    draw() {
+      const st = sim.state, hps = tune.hpPerScoop;
+      const cast = (params.get('cast') || '').split(',').filter(c => (CHARS as string[]).includes(c)) as typeof sim.chars;
+      if (st.phase !== 'lineup') {
+        closeCamera();
+        if (cast.length === 4) cast.forEach((c, i) => { sim.chars[i] = c; }); else sim.chars.fill('gelato');
+        st.players = [-2.55, -0.85, 0.85, 2.55].map((x, i) => Object.assign(sim.makePlayer(i), { x, z: 0, fx: 0, fz: 1, hpMax: hps * 3 }));
+        st.phase = 'lineup';
+        (cast.length === 4 ? [3, 3, 3, 3] : [3, 2, 1.45, 3]).forEach((h, i) => { st.players[i].hp = hps * h; });
+      }
+      const ps = st.players, t = st.t;
+      ps.forEach((p, i) => { const a = Math.sin(t * 0.8 + i) * 0.5; p.fx = Math.sin(a); p.fz = Math.cos(a); });
+      if (cast.length !== 4) { ps[3].vx = tune.moveSpeed; ps[3].vz = 0; } // the last one walks on the spot
+      render3d(st); ctx.clearRect(0, 0, W, H);
+      (cast.length === 4 ? ps.map(p => p.name) : ['Fresco', 'Al sole', 'Quasi sciolto', 'Cammina']).forEach((l, i) => {
+        const [sx, sy] = toScreen(ps[i].x, 0, 0.55); text(l, sx, sy + 18, 22, '#fff7e8', 'center', 'rgba(40,20,10,.85)');
+      });
+    },
+  },
+  figures: {
+    update(dt) { sim.state.t += dt; },
+    draw() {
+      const st = sim.state;
+      if (!st.shades.length) {
+        st.shades = [sim.newCloud(-2, -4.5), sim.newCloud(30, 30), sim.newUmbrella(6.2, -1.5, 9)];
+        sim.updateShadeShapes();
+      }
+      poseLineup([-6, -3, 0, 3], st.t);
+      st.players[1].hp = tune.hpPerScoop * 1.5; st.players[2].alive = true; st.players[3].hp = tune.hpPerScoop * 2.4;
+      render3d(st); ctx.clearRect(0, 0, W, H);
+      st.players.forEach(p => { const [sx, sy] = toScreen(p.x, 0, p.z + 0.9); text(p.name, sx, sy + 12, 18, '#fff', 'center', 'rgba(40,20,10,.85)'); });
+      let [ux, uy] = toScreen(6.2, 0, -0.4); text('Ombrellone', ux, uy + 12, 18, '#fff', 'center', 'rgba(40,20,10,.85)');
+      [ux, uy] = toScreen(-2, 0, -4.5); text('Ombra di nuvola', ux, uy, 18, '#fff', 'center', 'rgba(40,20,10,.85)');
+    },
+  },
+  title: {
+    update(dt) {
+      sim.state.t += dt;
+      const joinSeat = (i: number, c: Ctrl): void => { if (!seats.includes(c) && !seats[i]) { seats[i] = c; sfx('join', i); joinT = tune.joinCountdown; events.push({ type: 'join', seat: i }); } };
+      if (KEYSETS[0].act.some(pressed)) joinSeat(0, 'k0');
+      if (KEYSETS[1].act.some(pressed)) joinSeat(1, 'k1');
+      if (pressed('KeyO') || inBox(optButton())) { scene = 'options'; optSel = 0; joinT = -1; seats.fill(null); sfx('menu'); return; }
+      if (tap.on && touch.used) { const free = [0, 1, 2, 3].find(i => !seats[i]); if (free != null) joinSeat(free, 't'); }
+      pads.forEach((pd, k) => { if (pd.aHit) { const free = [2, 3, 0, 1].find(i => !seats[i]); if (free != null) joinSeat(free, k ? 'p1' : 'p0'); } });
+      if (joinT >= 0) { joinT -= dt; if (joinT < 0) { sim.pickBotChars(); ready.fill(false); scene = 'select'; } }
+    },
+    draw() {
+      poseLineup(SEAT_X, sim.state.t);
+      render3d(sim.state); ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
+      text(TITLE, W / 2, 92, 96, '#ffe9a8', 'center', '#7a3b10');
+      text('Restate all\'ombra, passate il palloncino.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      drawRoundButton(fsButton, 'full');
+      const ob = optButton();
+      rrect(ob.x, ob.y, ob.w, ob.h, 12, 'rgba(48,24,12,.78)', '#ffd23f');
+      text('Opzioni', ob.x + ob.w / 2, ob.y + ob.h / 2, 22, '#ffe9a8');
+      text(summary(), W / 2, 200, 20, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+      [0, 1, 2, 3].forEach(i => {
+        const [sx, sy] = toScreen(SEAT_X[i], 0, 2.3);
+        const s = seats[i];
+        const who = s ? (s === 't' ? `G${i + 1} · touch` : s[0] === 'k' ? `G${i + 1} · tastiera` : `G${i + 1} · gamepad`) : 'BOT';
+        rrect(sx - 64, sy + 2, 128, 34, 10, s ? PCSS[i] : 'rgba(48,24,12,.7)', PCSS[i]);
+        text(who, sx, sy + 19, 16, s ? '#2b1a12' : '#fff7e8');
+      });
+      rrect(W / 2 - 330, H - 196, 660, 150, 16, 'rgba(48,24,12,.72)');
+      CONTROLS.forEach((c, i) => text(c, W / 2, H - 172 + i * 31, 19, '#fff7e8'));
+      const msg = joinT >= 0 ? `Si parte tra ${Math.ceil(joinT)}… (altri possono ancora entrare)` : TOUCH ? 'Tocca lo schermo per entrare (telefono in orizzontale): i posti vuoti li prendono i bot' : 'Premi il tuo tasto di spinta per entrare: i posti vuoti li prendono i bot';
+      text(msg, W / 2, H - 22, 22, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+    },
+  },
+  select: {
+    update(dt) {
+      sim.state.t += dt;
+      if (pressed('Escape')) { seats.fill(null); joinT = -1; scene = 'title'; return; }
+      for (let i = 0; i < 4; i++) {
+        if (!seats[i]) continue;
+        const { d, ok } = selectInput(i);
+        if (d) { sim.chars[i] = cycle(CHARS, sim.chars[i], d); ready[i] = false; sim.pickBotChars(true); sfx('menu'); }
+        else if (ok && !ready[i]) { ready[i] = true; sfx('join', i); }
+      }
+      if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) { sim.startMatch(); scene = 'play'; }
+    },
+    draw() {
+      poseLineup(SEAT_X, sim.state.t);
+      render3d(sim.state); ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
+      text('Scegli il personaggio', W / 2, 100, 56, '#ffe9a8', 'center', '#7a3b10');
+      text('I bot ne prendono uno a caso', W / 2, 152, 22, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      for (let i = 0; i < 4; i++) {
+        const c = cardAt(i), s = seats[i], mid = c.x + c.w / 2;
+        rrect(c.x, c.y, c.w, c.h, 12, 'rgba(48,24,12,.82)', PCSS[i]);
+        text(sim.state.players[i]?.name ?? '', mid, c.y + 22, 20, '#fff7e8');
+        if (!s) { text('BOT', mid, c.y + 52, 16, PCSS[i]); continue; }
+        if (!ready[i]) { arrow2d(c.x + 14, c.y + 22, -1, 8, '#ffd23f'); arrow2d(c.x + c.w - 14, c.y + 22, 1, 8, '#ffd23f'); }
+        text(`G${i + 1} · ${HINT[s]}`, mid, c.y + 46, 15, PCSS[i]);
+        const rb = readyBox(i);
+        rrect(rb.x, rb.y, rb.w, rb.h, 10, ready[i] ? PCSS[i] : 'rgba(255,255,255,.1)', PCSS[i]);
+        text(ready[i] ? 'Pronto!' : 'Conferma', mid, rb.y + rb.h / 2, 16, ready[i] ? '#2b1a12' : '#fff7e8');
+      }
+      text(TOUCH ? 'Tocca Conferma quando hai scelto' : 'Conferma con il tuo tasto di spinta · Esc per tornare indietro', W / 2, H - 40, 20, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+    },
+  },
+  options: {
+    update() {
+      const back = (): void => { saveSettings(); sfx('menu'); scene = 'title'; };
+      if (pressed('Escape') || pressed('KeyO')) { back(); return; }
+      let dy = 0, dx = 0;
+      if (pressed('KeyW') || pressed('ArrowUp')) dy = -1;
+      if (pressed('KeyS') || pressed('ArrowDown')) dy = 1;
+      if (pressed('KeyA') || pressed('ArrowLeft')) dx = -1;
+      if (pressed('KeyD') || pressed('ArrowRight')) dx = 1;
+      const pz = pads.reduce((a, p) => Math.abs(p.z) > Math.abs(a) ? p.z : a, 0), px = pads.reduce((a, p) => Math.abs(p.x) > Math.abs(a) ? p.x : a, 0);
+      const pzs = pz > 0.6 ? 1 : pz < -0.6 ? -1 : 0, pxs = px > 0.6 ? 1 : px < -0.6 ? -1 : 0;
+      if (pzs !== optPadY) { dy = dy || pzs; optPadY = pzs; }
+      if (pxs !== optPadX) { dx = dx || pxs; optPadX = pxs; }
+      const confirm = pressed('Enter') || pressed('Space') || pads.some(p => p.aHit);
+      if (dy) { optSel = (optSel + dy + OPTION_ROWS.length + 1) % (OPTION_ROWS.length + 1); sfx('menu'); }
+      if (optSel < OPTION_ROWS.length && (dx || confirm)) { OPTION_ROWS[optSel].change(dx || 1); sfx('menu'); }
+      else if (optSel === OPTION_ROWS.length && confirm) { back(); return; }
+      if (tap.on) { // a tap on a row's left half lowers it, on its right half raises it
+        const x0 = optLeft();
+        OPTION_ROWS.forEach((r, i) => {
+          const y = OPT.top + i * OPT.rowH;
+          if (tap.x >= x0 && tap.x <= x0 + OPT.w && tap.y >= y && tap.y < y + OPT.rowH - 8) { optSel = i; r.change(tap.x < x0 + OPT.w * 0.62 ? -1 : 1); sfx('menu'); }
+        });
+        const done = { x: W / 2 - 110, y: OPT.top + OPTION_ROWS.length * OPT.rowH + 20, w: 220, h: 56 };
+        if (inBox(done)) back();
+      }
+    },
+    draw() {
+      scenes.title.draw();
+      ctx.fillStyle = 'rgba(30,15,5,.6)'; ctx.fillRect(0, 0, W, H);
+      const x0 = optLeft();
+      rrect(x0 - 30, OPT.top - 110, OPT.w + 60, OPTION_ROWS.length * OPT.rowH + 230, 24, 'rgba(48,24,12,.95)', '#ffd23f');
+      text('Opzioni', W / 2, OPT.top - 60, 40, '#ffd23f');
+      OPTION_ROWS.forEach((r, i) => {
+        const y = OPT.top + i * OPT.rowH, sel = i === optSel;
+        rrect(x0, y, OPT.w, OPT.rowH - 8, 12, sel ? 'rgba(255,210,63,.22)' : 'rgba(255,255,255,.06)', sel ? '#ffd23f' : undefined);
+        text(r.label, x0 + 24, y + (OPT.rowH - 8) / 2, 22, '#fff7e8', 'left');
+        const cx = x0 + OPT.w * 0.62 + 110;
+        arrow2d(x0 + OPT.w * 0.62 - 20, y + (OPT.rowH - 8) / 2, -1, 11, '#ffd23f');
+        text(r.show(), cx, y + (OPT.rowH - 8) / 2, 22, '#ffe9a8');
+        arrow2d(x0 + OPT.w - 24, y + (OPT.rowH - 8) / 2, 1, 11, '#ffd23f');
+      });
+      const dy = OPT.top + OPTION_ROWS.length * OPT.rowH + 20, sel = optSel === OPTION_ROWS.length;
+      rrect(W / 2 - 110, dy, 220, 56, 14, sel ? '#ffd23f' : 'rgba(255,210,63,.25)', '#ffd23f');
+      text('Fatto', W / 2, dy + 28, 26, sel ? '#2b1a12' : '#ffe9a8');
+      text(TOUCH ? 'Tocca a sinistra o a destra di un valore per cambiarlo' : 'Su e giù per scegliere, sinistra e destra per cambiare, Esc per uscire', W / 2, dy + 86, 18, '#fff7e8');
+    },
+  },
+  play: {
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      if (sim.updateRound(dt) === 'match') scene = 'results';
+    },
+    draw() {
+      const st = sim.state;
+      render3d(st); ctx.clearRect(0, 0, W, H);
+      drawLabels(); drawHud(); drawTouch();
+      if (scene === 'play') { drawRoundButton(pauseButton, 'pause'); drawRoundButton(fsButton, 'full'); }
+      if (st.phase === 'intro') {
+        const sub = st.mode === 'palloncino' ? 'Passalo con una spinta prima che scoppi'
+          : `Round ${st.round}${st.round >= tune.lateSunRound ? ' · il sole picchia più forte' : st.round > 1 ? ' · ombre più piccole' : ''}`;
+        bigMsg(st.msg, '#ffe9a8', sub);
+      }
+      else if (st.phase === 'win') {
+        const w = st.players[st.winner];
+        if (w) bigMsg(`${w.name} vince il round!`, PCSS[w.i], `${w.tag} · ${w.wins} su ${sim.settings.wins}`); else bigMsg('Tutti sciolti!', '#fff7e8');
+      } else if (st.phase === 'board') drawBoard();
+    },
+  },
+  pause: {
+    update() {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'play'; return; }
+      const dy = (pressed('KeyS') || pressed('ArrowDown') ? 1 : 0) - (pressed('KeyW') || pressed('ArrowUp') ? 1 : 0);
+      if (dy) { pauseSel = (pauseSel + dy + PAUSE_ITEMS.length) % PAUSE_ITEMS.length; sfx('menu'); }
+      let pick = pressed('Space') || pressed('Enter') || pads.some(p => p.aHit) ? pauseSel : -1;
+      PAUSE_ITEMS.forEach((_, i) => { if (inBox(pauseBox(i))) pick = i; });
+      if (pick === 0) { scene = 'play'; sfx('menu'); } else if (pick === 1) { toTitle(); sfx('menu'); }
+    },
+    draw() {
+      scenes.play.draw(); ctx.fillStyle = 'rgba(30,15,5,.55)'; ctx.fillRect(0, 0, W, H);
+      text('Pausa', W / 2, H / 2 - 50, 64, '#fff7e8', 'center', 'rgba(60,25,10,.85)');
+      PAUSE_ITEMS.forEach((label, i) => {
+        const b = pauseBox(i), sel = i === pauseSel;
+        rrect(b.x, b.y, b.w, b.h, 14, sel ? '#ffd23f' : 'rgba(48,24,12,.85)', '#ffd23f');
+        text(label, W / 2, b.y + b.h / 2, 24, sel ? '#2b1a12' : '#ffe9a8');
+      });
+      drawRoundButton(fsButton, 'full');
+    },
+  },
+  results: {
+    update() {
+      sim.state.t += 1 / 60;
+      if (pressed('Enter') || pressed('Space') || tap.on) { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
+    },
+    draw() {
+      const st = sim.state;
+      render3d(st); ctx.clearRect(0, 0, W, H); drawLabels();
+      ctx.fillStyle = 'rgba(30,15,5,.35)'; ctx.fillRect(0, 0, W, H);
+      const w = st.players[st.winner];
+      text(st.gained, W / 2, H / 2 - 40, 52, w ? PCSS[w.i] : '#fff', 'center', 'rgba(60,25,10,.9)');
+      text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al titolo`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
+    },
+  },
+};
+
+/** Portrait phones get a nudge to turn: the beach and the HUD are made for a wide screen. */
+function drawFrame(): void {
+  scenes[scene].draw();
+  if (W < 760) {
+    ctx.fillStyle = 'rgba(30,15,5,.72)'; ctx.fillRect(0, H / 2 - 70, W, 140);
+    text('Gira il telefono', W / 2, H / 2 - 18, 40, '#ffe9a8');
+    text('in orizzontale', W / 2, H / 2 + 26, 30, '#fff7e8');
+  }
+}
+
+// ---- Loop --------------------------------------------------------------------------------------
+function step(): void {
+  pollPads();
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP);
+  endStep();
+}
+let last = clock.now(), acc = 0;
+function tick(): void {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  drawFrame();
+}
+function frame(): void { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames.
+function timer(): void { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+install({
+  get scene() { return scene; },
+  get state() { return sim.state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { if (on) down.add(code); else down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true) { for (let i = 0; i < n; i++) step(); if (draw) drawFrame(); },
+});
+addEventListener('pointerup', () => startAudio());
+
+loadSettings(); setVolume(sim.settings.volume);
+const onResize = (): void => { fit(sizeRenderer); if (scene) drawFrame(); };
+addEventListener('resize', onResize); onResize();
+sim.reset(seedFrom(CONFIG.seed));
+const asked = params.get('scene');
+scene = asked && asked in scenes ? asked : 'title';
+last = clock.now();
+if (manual) drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }

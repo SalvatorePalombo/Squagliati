@@ -1,0 +1,839 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: litigarsi un'ombra a spintoni è divertente per 5 round di fila? -->
+<!-- Date: 2026-11-29 -->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squagliati</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a9fb5; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  #wrap { position: relative; margin: 0 auto; }
+  #wrap canvas { position: absolute; left: 0; top: 0; display: block; }
+  #game { touch-action: none; -webkit-user-select: none; user-select: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="world"></canvas><canvas id="game"></canvas></div>
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script>
+'use strict';
+// Squagliati: quattro gelati si contendono le ombre di una spiaggia sotto un sole che si sposta.
+// Starter hooks kept: fixed step, clock hook, window.game, scenes play and figures.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value });
+const STEP = 1 / 60;
+const W = 1280, H = 720;
+const FONT = '"Trebuchet MS", "Verdana", sans-serif';
+const TITLE = 'Squagliati';
+const CONTROLS = [
+  'G1: WASD per muoversi, Spazio per spingere',
+  'G2: frecce per muoversi, Invio per spingere',
+  'G3 e G4: gamepad, levetta e tasto A',
+  'P: pausa · M: audio',
+];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
+const CHEAP = params.get('render') === 'cheap';
+let seed;
+function rng() {
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = [];
+
+// ---- Screen: a WebGL world under a 2D overlay -------------------------------------------
+const wrap = document.getElementById('wrap');
+const world = document.getElementById('world');
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ canvas: world, antialias: !CHEAP });
+renderer.setClearColor(0x2a9fb5);
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  const r = s * (devicePixelRatio || 1);
+  const cw = Math.round(W * s), ch = Math.round(H * s);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  for (const c of [canvas, world]) { c.style.width = cw + 'px'; c.style.height = ch + 'px'; }
+  wrap.style.width = cw + 'px'; wrap.style.height = ch + 'px';
+  wrap.style.top = Math.max(0, Math.floor((innerHeight - ch) / 2)) + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  renderer.setPixelRatio(CHEAP ? 0.5 : Math.min(devicePixelRatio || 1, 2));
+  renderer.setSize(cw, ch, false);
+}
+addEventListener('resize', fit);
+function text(s, x, y, size, c, align = 'center', outline = null) {
+  ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (outline) { ctx.lineWidth = Math.max(3, size / 7); ctx.strokeStyle = outline; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = c; ctx.fillText(s, x, y);
+}
+function rrect(x, y, w, h, r, fill, stroke) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+}
+function star2d(x, y, r, fill) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = 'rgba(60,30,10,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function scoopIcon(x, y, r, fill) { // a scoop with a drip, the HUD's life icon
+  ctx.beginPath(); ctx.arc(x, y, r, Math.PI * 0.95, Math.PI * 0.05);
+  ctx.lineTo(x + r * 0.9, y + r * 0.35); ctx.quadraticCurveTo(x + r * 0.55, y + r * 0.2, x + r * 0.35, y + r * 0.5);
+  ctx.quadraticCurveTo(x + r * 0.2, y + r * 1.05, x + r * 0.02, y + r * 0.5); ctx.quadraticCurveTo(x - r * 0.4, y + r * 0.3, x - r * 0.9, y + r * 0.4);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = 'rgba(60,30,10,.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function sun2d(x, y, r, heat) {
+  ctx.save(); ctx.translate(x, y);
+  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.fillStyle = heat > 1.25 ? '#ff7a2f' : '#ffb52e'; ctx.beginPath(); ctx.moveTo(r * 0.9, -r * 0.18); ctx.lineTo(r * 1.5, 0); ctx.lineTo(r * 0.9, r * 0.18); ctx.fill(); }
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#ffd23f'; ctx.fill();
+  ctx.fillStyle = '#7a3b10'; ctx.fillRect(-r * 0.45, -r * 0.2, r * 0.3, r * 0.14); ctx.fillRect(r * 0.15, -r * 0.2, r * 0.3, r * 0.14);
+  ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.4, 0.2, Math.PI - 0.2); ctx.strokeStyle = '#7a3b10'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+
+// ---- Input -------------------------------------------------------------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code);
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Enter') e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+const pads = [0, 1].map(() => ({ x: 0, z: 0, a: false, aHit: false, on: false }));
+function pollPads() {
+  const gp = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
+  for (let i = 0; i < 2; i++) {
+    const g = gp[i], p = pads[i];
+    if (!g) { p.on = false; p.x = p.z = 0; p.aHit = false; p.a = false; continue; }
+    p.on = true;
+    let x = g.axes[0] || 0, z = g.axes[1] || 0;
+    if (Math.hypot(x, z) < 0.2) x = z = 0;
+    p.x = x; p.z = z;
+    const a = !!(g.buttons[0] && g.buttons[0].pressed);
+    p.aHit = a && !p.a; p.a = a;
+  }
+}
+const KEYSETS = [
+  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', act: ['Space'] },
+  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', act: ['Enter', 'NumpadEnter'] },
+];
+
+// touch: a floating stick on the left half, the shove button on the right half (G1 on a phone)
+const TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const touch = { x: 0, z: 0, hit: false, stickId: null, ox: 0, oy: 0, cx: 0, cy: 0, btnDown: false, used: false };
+function toLogical(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; }
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  e.preventDefault(); startAudio(); touch.used = true;
+  const [x, y] = toLogical(e);
+  if (x < W / 2 && touch.stickId === null) { touch.stickId = e.pointerId; touch.ox = touch.cx = x; touch.oy = touch.cy = y; }
+  else { touch.hit = true; touch.btnDown = true; }
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== touch.stickId) return;
+  const [x, y] = toLogical(e); let dx = x - touch.ox, dy = y - touch.oy; const d = Math.hypot(dx, dy), R = 70;
+  if (d > R) { touch.ox += dx * (1 - R / d); touch.oy += dy * (1 - R / d); dx = x - touch.ox; dy = y - touch.oy; }
+  touch.cx = x; touch.cy = y; touch.x = dx / R; touch.z = dy / R;
+  if (Math.hypot(touch.x, touch.z) < 0.18) touch.x = touch.z = 0;
+});
+const touchUp = e => { if (e.pointerId === touch.stickId) { touch.stickId = null; touch.x = touch.z = 0; } else touch.btnDown = false; };
+canvas.addEventListener('pointerup', touchUp); canvas.addEventListener('pointercancel', touchUp);
+function drawTouch() {
+  if (!touch.used || !state.players.some(p => p.ctrl === 't')) return;
+  ctx.globalAlpha = 0.55;
+  if (touch.stickId !== null) {
+    ctx.beginPath(); ctx.arc(touch.ox, touch.oy, 70, 0, Math.PI * 2); ctx.strokeStyle = '#fff7e8'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(touch.ox + touch.x * 70, touch.oy + touch.z * 70, 30, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
+  } else text('trascina qui per muoverti', 190, H - 90, 18, '#fff7e8', 'center', 'rgba(40,20,10,.8)');
+  ctx.beginPath(); ctx.arc(W - 150, H - 140, touch.btnDown ? 62 : 70, 0, Math.PI * 2); ctx.fillStyle = PCSS[0]; ctx.fill();
+  ctx.globalAlpha = 1; text('SPINGI', W - 150, H - 140, 24, '#2b1a12');
+}
+
+// ---- Audio -------------------------------------------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, slide = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  join: i => tone(440 + i * 110, 0.12, 'triangle', 0.25),
+  shove: () => tone(260, 0.09, 'square', 0.12, -120),
+  hit: () => { tone(140, 0.16, 'sawtooth', 0.2, -70); tone(520, 0.06, 'square', 0.08); },
+  splash: () => { tone(700, 0.3, 'sine', 0.2, -550); tone(300, 0.25, 'triangle', 0.12, -200); },
+  melt: () => { tone(500, 0.18, 'triangle', 0.2, -200); setTimeout(() => tone(330, 0.3, 'triangle', 0.2, -200), 160); },
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'square', 0.15), i * 110)),
+  go: () => tone(880, 0.2, 'triangle', 0.22),
+};
+
+// ---- The world (three.js) ------------------------------------------------------------------
+const PCOL = [0xff6f91, 0x52d8a8, 0xffd23f, 0x8f7bff];
+const PCSS = ['#ff6f91', '#52d8a8', '#ffd23f', '#9d8cff'];
+const PDARK = [0xc94468, 0x2ea67b, 0xd9a514, 0x5f4fd1];
+const FLAVOR = ['Fragola', 'Menta', 'Limone', 'Mirtillo'];
+const scene3 = new THREE.Scene();
+scene3.fog = new THREE.Fog(0x2a9fb5, 30, 60);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 200);
+camera.position.set(0, 15.2, 15.4); camera.lookAt(0, 0, -0.2);
+scene3.add(new THREE.HemisphereLight(0xfff4dc, 0xe0a860, 0.95));
+const sunLight = new THREE.DirectionalLight(0xffe2b0, 1.05); scene3.add(sunLight);
+function canvasTex(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+let vs = 7; const vrand = () => ((vs = (vs * 16807) % 2147483647) / 2147483647); // visual-only noise
+const sandTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#f4d79e'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 1400; i++) { g.fillStyle = vrand() < 0.5 ? 'rgba(214,170,100,.35)' : 'rgba(255,240,205,.5)'; g.fillRect(vrand() * w, vrand() * h, 2, 2); }
+});
+sandTex.repeat.set(4, 4);
+const waffleTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#e0a458'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a8662a'; g.lineWidth = 4;
+  for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.stroke(); g.beginPath(); g.moveTo(i + 64, 0); g.lineTo(i, 64); g.stroke(); }
+});
+waffleTex.repeat.set(3, 2);
+const stripeTex = canvasTex(256, 8, (g, w, h) => { for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? '#fff4dc' : '#ff5b5b'; g.fillRect(i * w / 10, 0, w / 10, h); } });
+
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshLambertMaterial({ color: 0x35b2c6 }));
+sea.rotation.x = -Math.PI / 2; sea.position.y = -0.35; scene3.add(sea);
+let island, foam, wet;
+function buildIsland() {
+  if (island) { scene3.remove(island); scene3.remove(foam); scene3.remove(wet); }
+  const R = tune.arenaRadius;
+  island = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.3, R + 1.1, 1.2, 72), new THREE.MeshLambertMaterial({ map: sandTex }));
+  island.position.y = -0.6; scene3.add(island);
+  wet = new THREE.Mesh(new THREE.RingGeometry(R - 0.15, R + 0.3, 72), new THREE.MeshLambertMaterial({ color: 0xd9b072 }));
+  wet.rotation.x = -Math.PI / 2; wet.position.y = 0.004; scene3.add(wet);
+  foam = new THREE.Mesh(new THREE.RingGeometry(R + 0.9, R + 1.6, 72), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+  foam.rotation.x = -Math.PI / 2; foam.position.y = -0.3; scene3.add(foam);
+}
+buildIsland();
+// starfish and pebbles: decoration only
+function starShape(r1, r2) { const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, r = i % 2 ? r2 : r1; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(r, 0); } return s; }
+const starGeo = new THREE.ExtrudeGeometry(starShape(0.42, 0.16), { depth: 0.06, bevelEnabled: false });
+[[-6.4, 3.1, 0xff8a5c], [5.8, -4.3, 0xff6f6f], [3.6, 6.5, 0xffa85c]].forEach(([x, z, c], i) => {
+  const m = new THREE.Mesh(starGeo, new THREE.MeshLambertMaterial({ color: c })); m.rotation.x = -Math.PI / 2; m.rotation.z = i; m.position.set(x, 0.01, z); scene3.add(m);
+});
+[[-3, -6.8], [7.1, 2.2], [-7.5, -2.4], [1.5, -7.7]].forEach(([x, z], i) => {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.22 + i * 0.03, 10, 8), new THREE.MeshLambertMaterial({ color: 0xcfc2b0 })); m.scale.y = 0.45; m.position.set(x, 0.05, z); scene3.add(m);
+});
+
+// shade decals and their casters
+const shadeMat = new THREE.MeshBasicMaterial({ color: 0x2f4fa8, transparent: true, opacity: 0.42, depthWrite: false });
+function shadeDecal() { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 48), shadeMat); m.rotation.x = -Math.PI / 2; m.position.y = 0.02; m.renderOrder = 1; scene3.add(m); return m; }
+function makeCloud() {
+  const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
+  [[0, 0, 0, 1], [0.9, -0.1, 0.2, 0.75], [-0.9, -0.15, -0.1, 0.8], [0.3, 0.35, -0.3, 0.7], [-0.3, -0.1, 0.5, 0.65]].forEach(([x, y, z, r]) => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat); s.position.set(x, y, z); g.add(s);
+  });
+  scene3.add(g); return g;
+}
+const cloudViews = [0, 1].map(() => ({ decal: shadeDecal(), body: makeCloud() }));
+const umb = new THREE.Group();
+{
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.5, 8), new THREE.MeshLambertMaterial({ color: 0xf5f0e6 })); pole.position.y = 1.25; umb.add(pole);
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.6, 0.65, 20, 1, true), new THREE.MeshLambertMaterial({ map: stripeTex, side: THREE.DoubleSide })); canopy.position.y = 2.55; umb.add(canopy);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshLambertMaterial({ color: 0xff5b5b })); knob.position.y = 2.92; umb.add(knob);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.12, 14), new THREE.MeshLambertMaterial({ color: 0xb98b5a })); base.position.y = 0.06; umb.add(base);
+}
+scene3.add(umb);
+const umbDecal = shadeDecal();
+
+// the gelati: a waffle cone, up to four scoops, eyes, a ring in their colour at their feet
+const scoopGeo = new THREE.SphereGeometry(0.4, 20, 14);
+function makeGelato(i) {
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.33, 0.95, 18), new THREE.MeshLambertMaterial({ map: waffleTex }));
+  cone.rotation.x = Math.PI; cone.position.y = 0.48; body.add(cone);
+  const mat = new THREE.MeshLambertMaterial({ color: PCOL[i], emissive: 0x000000 });
+  const scoops = [];
+  for (let k = 0; k < 4; k++) {
+    const s = new THREE.Mesh(scoopGeo, mat); s.scale.set(1, 0.86, 1); s.position.y = 1.0 + k * 0.5; body.add(s); scoops.push(s);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 6, 18), new THREE.MeshLambertMaterial({ color: PDARK[i] }));
+    lip.rotation.x = Math.PI / 2; lip.position.y = -0.22; s.add(lip);
+  }
+  const face = new THREE.Group(); body.add(face);
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x2b1a12 }), hiM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (const sx of [-0.14, 0.14]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), eyeM); e.position.set(sx, 0.06, 0.36); face.add(e);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), hiM); h.position.set(sx + 0.02, 0.09, 0.42); face.add(h);
+  }
+  const cheekM = new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0.45 });
+  for (const sx of [-0.25, 0.25]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), cheekM); c.position.set(sx, -0.04, 0.33); c.scale.z = 0.3; face.add(c); }
+  const ringM = new THREE.MeshBasicMaterial({ color: PCOL[i], transparent: true, opacity: 0.9, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.7, 32), ringM); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
+  const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20), new THREE.MeshLambertMaterial({ color: PCOL[i] }));
+  puddle.rotation.x = -Math.PI / 2; puddle.position.y = 0.025; puddle.scale.set(1.2, 0.8, 1); g.add(puddle);
+  const splash = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.6, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+  splash.rotation.x = -Math.PI / 2; splash.visible = false; scene3.add(splash);
+  scene3.add(g);
+  return { g, body, cone, scoops, face, mat, ring, ringM, puddle, splash };
+}
+const models = [0, 1, 2, 3].map(makeGelato);
+// drips left on the sand
+const dripGeo = new THREE.CircleGeometry(1, 10);
+const dripMats = PCOL.map(c => new THREE.MeshLambertMaterial({ color: c }));
+const dripPool = [];
+for (let i = 0; i < 160; i++) { const m = new THREE.Mesh(dripGeo, dripMats[0]); m.rotation.x = -Math.PI / 2; m.position.y = 0.015; m.visible = false; scene3.add(m); dripPool.push(m); }
+
+// ---- Game state --------------------------------------------------------------------------
+let scene, state;
+const seats = [null, null, null, null]; // 'k0', 'k1', 'p0', 'p1' or null (a bot)
+let joinT = -1;
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  state = { t: 0, score: 0, gained: '', phase: 'title', phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
+}
+function makePlayer(i) {
+  const a = Math.PI / 4 + i * Math.PI / 2, r = 4.6;
+  return {
+    i, ctrl: seats[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
+    tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: FLAVOR[i],
+    x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0,
+  };
+}
+function startMatch() {
+  reset();
+  state.players = [0, 1, 2, 3].map(makePlayer);
+  state.phase = 'intro';
+  newRound();
+  events.push({ type: 'match', humans: seats.filter(Boolean).length });
+}
+function shadeScale() { return Math.max(tune.minShade, 1 - tune.shrinkPerRound * (state.round - 1)); }
+function cloudSpeed() { return tune.cloudSpeed * (1 + tune.speedPerRound * (state.round - 1)); }
+function respawnCloud(c, inside) {
+  const R = tune.arenaRadius;
+  if (inside) {
+    const a = rng() * Math.PI * 2, r = rng() * R * 0.45; c.x = Math.cos(a) * r; c.z = Math.sin(a) * r;
+  } else {
+    const a = rng() * Math.PI * 2; c.x = Math.cos(a) * (R + tune.cloudSize + 0.5); c.z = Math.sin(a) * (R + tune.cloudSize + 0.5);
+  }
+  const ta = rng() * Math.PI * 2, tr = rng() * R * 0.55;
+  let dx = Math.cos(ta) * tr - c.x, dz = Math.sin(ta) * tr - c.z;
+  if (inside) { const b = rng() * Math.PI * 2; dx = Math.cos(b); dz = Math.sin(b); }
+  const d = Math.hypot(dx, dz) || 1, sp = cloudSpeed() * (0.85 + rng() * 0.3);
+  c.vx = dx / d * sp; c.vz = dz / d * sp;
+}
+function newRound() {
+  state.round++;
+  state.phase = 'intro'; state.phaseT = 0; state.winner = -1; state.sunAng = -0.8;
+  const ps = state.players;
+  const minW = Math.min(...ps.map(p => p.wins)), maxW = Math.max(...ps.map(p => p.wins));
+  ps.forEach((p, i) => {
+    const a = Math.PI / 4 + i * Math.PI / 2, r = 4.6;
+    p.x = Math.cos(a) * r; p.z = Math.sin(a) * r; p.vx = p.vz = 0; p.fx = -Math.cos(a); p.fz = -Math.sin(a);
+    p.helped = maxW > minW && p.wins === minW && tune.trailingBonus > 0;
+    p.hpMax = tune.hpPerScoop * 3 + (p.helped ? tune.trailingBonus : 0); p.hp = p.hpMax;
+    p.alive = true; p.cool = 0.4; p.dash = 0; p.stun = 0; p.squash = 0; p.sea = 0; p.inShade = false; p.outAt = 0;
+  });
+  const c0 = { kind: 'cloud' }, c1 = { kind: 'cloud' };
+  respawnCloud(c0, true); respawnCloud(c1, false);
+  const ua = rng() * Math.PI * 2, ur = rng() * 3;
+  const u = { kind: 'umb', x: Math.cos(ua) * ur, z: Math.sin(ua) * ur, fromX: 0, fromZ: 0, toX: 0, toZ: 0, hop: -1, wait: tune.umbrellaHopEvery * 0.6, tilt: 0 };
+  state.shades = [c0, c1, u];
+  state.drips.length = 0;
+  updateShadeShapes(0);
+  state.msg = 'STAI ALL\'OMBRA!';
+  events.push({ type: 'round', n: state.round });
+}
+function updateShadeShapes(dt) {
+  const k = shadeScale(), la = tune.botLookAhead;
+  for (const s of state.shades) {
+    if (s.kind === 'cloud') {
+      s.cx = s.x; s.cz = s.z; s.rx = tune.cloudSize * k; s.rz = tune.cloudSize * 0.7 * k;
+      s.px = s.cx + s.vx * la; s.pz = s.cz + s.vz * la;
+    } else {
+      const off = Math.sin(state.sunAng) * 0.45;
+      s.cx = s.x + off; s.cz = s.z + 0.25; s.rx = s.rz = tune.umbrellaSize * k;
+      s.px = s.hop >= 0 ? s.toX + off : s.cx; s.pz = s.hop >= 0 ? s.toZ + 0.25 : s.cz;
+      if (s.hop < 0 && s.wait < la) { s.px = s.cx; s.pz = s.cz; }
+    }
+  }
+}
+function inShade(x, z) {
+  for (const s of state.shades) { const dx = (x - s.cx) / s.rx, dz = (z - s.cz) / s.rz; if (dx * dx + dz * dz <= 1) return true; }
+  return false;
+}
+function updateShades(dt) {
+  const R = tune.arenaRadius;
+  state.sunAng = Math.min(0.9, state.sunAng + dt * 0.022);
+  for (const s of state.shades) {
+    if (s.kind === 'cloud') {
+      s.x += s.vx * dt; s.z += s.vz * dt;
+      const d = Math.hypot(s.x, s.z);
+      if (d > R + tune.cloudSize + 1 && s.x * s.vx + s.z * s.vz > 0) respawnCloud(s, false);
+    } else {
+      if (s.hop < 0) {
+        s.wait -= dt;
+        if (s.wait <= 0) {
+          let tx, tz, tries = 0;
+          do { const a = rng() * Math.PI * 2, r = 1.5 + rng() * (R - 3.5); tx = Math.cos(a) * r; tz = Math.sin(a) * r; tries++; }
+          while (Math.hypot(tx - s.x, tz - s.z) < 3.5 && tries < 10);
+          s.fromX = s.x; s.fromZ = s.z; s.toX = tx; s.toZ = tz; s.hop = 0;
+          events.push({ type: 'umbrella' });
+        }
+      } else {
+        s.hop += dt / tune.umbrellaHopTime;
+        const e = s.hop >= 1 ? 1 : s.hop * s.hop * (3 - 2 * s.hop);
+        s.x = s.fromX + (s.toX - s.fromX) * e; s.z = s.fromZ + (s.toZ - s.fromZ) * e;
+        s.tilt = Math.sin(Math.min(1, s.hop) * Math.PI) * 0.35;
+        if (s.hop >= 1) { s.hop = -1; s.tilt = 0; s.wait = Math.max(3, tune.umbrellaHopEvery * (1 - 0.06 * (state.round - 1))); }
+      }
+    }
+  }
+  updateShadeShapes(dt);
+}
+
+// ---- Controls and bots -----------------------------------------------------------------------
+function humanInput(p) {
+  const c = p.ctrl;
+  if (c[0] === 'k') {
+    const ks = KEYSETS[+c[1]];
+    const x = (down.has(ks.right) ? 1 : 0) - (down.has(ks.left) ? 1 : 0), z = (down.has(ks.down) ? 1 : 0) - (down.has(ks.up) ? 1 : 0);
+    return { x, z, shove: ks.act.some(pressed) };
+  }
+  if (c === 't') return { x: touch.x, z: touch.z, shove: touch.hit };
+  const pd = pads[+c[1]]; return { x: pd.x, z: pd.z, shove: pd.aHit };
+}
+function botThink(p) {
+  const b = p.bot, R = tune.arenaRadius;
+  b.t -= STEP; if (b.t > 0) return; b.t = tune.botThink * (0.8 + rng() * 0.4);
+  const ps = state.players;
+  let best = -1, bs = 1e9;
+  state.shades.forEach((s, k) => {
+    const occ = ps.filter(o => o !== p && o.alive && !o.sea && ((o.x - s.px) / s.rx) ** 2 + ((o.z - s.pz) / s.rz) ** 2 <= 1.1).length;
+    const edge = Math.hypot(s.px, s.pz) > R - 0.8 ? 4 : 0;
+    const sc = Math.hypot(s.px - p.x, s.pz - p.z) + occ * 2.0 - (s.rx + s.rz) * 0.5 + edge - (k === b.shade ? 1.2 : 0);
+    if (sc < bs) { bs = sc; best = k; }
+  });
+  b.shade = best;
+  const s = state.shades[best];
+  // stand a little off-centre so four bots do not stack on one point
+  const off = (p.i - 1.5) * 0.25;
+  b.tx = s.px + off; b.tz = s.pz - off * 0.5;
+  const d = Math.hypot(b.tx - p.x, b.tz - p.z);
+  b.ix = d > 0.3 ? (b.tx - p.x) / d : 0; b.iz = d > 0.3 ? (b.tz - p.z) / d : 0;
+  const r = Math.hypot(p.x, p.z);
+  if (r > R - 1.3) { b.ix -= p.x / r * 0.8; b.iz -= p.z / r * 0.8; }
+  // shove: whoever holds the shade I want, or whoever is right next to me in it
+  let tgt = null, td = tune.botShoveRange;
+  for (const o of ps) {
+    if (o === p || !o.alive || o.sea) continue;
+    const od = Math.hypot(o.x - p.x, o.z - p.z);
+    if (od < td && (o.inShade || od < 1.1)) { tgt = o; td = od; }
+  }
+  b.shove = false;
+  if (tgt && p.cool <= 0 && (!p.inShade || rng() < 0.55)) {
+    b.shove = true; b.aim = Math.atan2(tgt.z - p.z, tgt.x - p.x) + (rng() - 0.5) * 2 * tune.botAimError;
+  }
+}
+function botInput(p) {
+  botThink(p);
+  const b = p.bot, sh = b.shove; b.shove = false;
+  return { x: b.ix, z: b.iz, shove: sh, aim: sh ? b.aim : null };
+}
+
+// ---- Simulation ------------------------------------------------------------------------------
+function updatePlayers(dt, frozen) {
+  const ps = state.players, R = tune.arenaRadius, rad = tune.bodyRadius;
+  for (const p of ps) {
+    p.squash = Math.max(0, p.squash - dt * 2.5);
+    if (!p.alive) continue;
+    if (p.sea > 0) {
+      p.sea -= dt;
+      if (p.sea <= 0) {
+        const r = Math.hypot(p.x, p.z) || 1; p.x = p.x / r * (R - 1.4); p.z = p.z / r * (R - 1.4); p.vx = p.vz = 0; p.squash = 0.4;
+        if (p.hp <= 0) killPlayer(p);
+      }
+      continue;
+    }
+    p.cool = Math.max(0, p.cool - dt);
+    const inp = frozen ? { x: 0, z: 0, shove: false } : (p.bot ? botInput(p) : humanInput(p));
+    let ix = inp.x, iz = inp.z; const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
+    if (p.stun > 0) {
+      p.stun -= dt; const f = Math.exp(-tune.friction * dt); p.vx *= f; p.vz *= f;
+    } else if (p.dash > 0) {
+      p.dash -= dt; const f = Math.exp(-2 * dt); p.vx *= f; p.vz *= f;
+    } else {
+      if (inp.shove && p.cool <= 0) {
+        let dx, dz;
+        if (inp.aim != null) { dx = Math.cos(inp.aim); dz = Math.sin(inp.aim); }
+        else if (il > 0.1) { dx = ix / Math.min(1, il) ; dz = iz / Math.min(1, il); const l = Math.hypot(dx, dz); dx /= l; dz /= l; }
+        else { dx = p.fx; dz = p.fz; }
+        p.vx = dx * tune.shoveDash; p.vz = dz * tune.shoveDash; p.fx = dx; p.fz = dz;
+        p.dash = tune.shoveTime; p.cool = tune.shoveCooldown; p.hitSet = new Set(); p.squash = 0.25;
+        sfx.shove(); events.push({ type: 'shove', p: p.i });
+      } else {
+        const tx = ix * tune.moveSpeed, tz = iz * tune.moveSpeed;
+        let dx = tx - p.vx, dz = tz - p.vz; const dl = Math.hypot(dx, dz), mx = tune.accel * dt;
+        if (dl > mx) { dx *= mx / dl; dz *= mx / dl; }
+        p.vx += dx; p.vz += dz;
+      }
+    }
+    p.x += p.vx * dt; p.z += p.vz * dt;
+    const sp = Math.hypot(p.vx, p.vz);
+    if (sp > 0.6 && p.stun <= 0) { const k = Math.min(1, dt * 12); p.fx += (p.vx / sp - p.fx) * k; p.fz += (p.vz / sp - p.fz) * k; const fl = Math.hypot(p.fx, p.fz) || 1; p.fx /= fl; p.fz /= fl; }
+  }
+  // bodies: bumps, shove hits, the umbrella pole
+  const live = ps.filter(p => p.alive && p.sea <= 0);
+  for (let a = 0; a < live.length; a++) for (let b = a + 1; b < live.length; b++) {
+    const A = live[a], B = live[b];
+    let dx = B.x - A.x, dz = B.z - A.z, d = Math.hypot(dx, dz);
+    if (d >= rad * 2 || d === 0) continue;
+    dx /= d; dz /= d; const push = (rad * 2 - d) / 2;
+    A.x -= dx * push; A.z -= dz * push; B.x += dx * push; B.z += dz * push;
+    const hitBy = (S, T, nx, nz) => {
+      if (S.dash > 0 && !S.hitSet.has(T.i)) {
+        S.hitSet.add(T.i); T.vx = nx * tune.shoveForce; T.vz = nz * tune.shoveForce; T.stun = tune.stunTime; T.squash = 0.45;
+        S.vx *= 0.25; S.vz *= 0.25; S.dash = 0; sfx.hit(); events.push({ type: 'hit', by: S.i, on: T.i });
+        return true;
+      }
+      return false;
+    };
+    const h1 = hitBy(A, B, dx, dz), h2 = hitBy(B, A, -dx, -dz);
+    if (!h1 && !h2) {
+      const bb = tune.bumpBounce * 0.5;
+      A.vx -= dx * bb; A.vz -= dz * bb; B.vx += dx * bb; B.vz += dz * bb;
+    }
+  }
+  const u = state.shades[2];
+  if (u) for (const p of live) {
+    const dx = p.x - u.x, dz = p.z - u.z, d = Math.hypot(dx, dz), m = rad + 0.12;
+    if (d < m && d > 0) { p.x = u.x + dx / d * m; p.z = u.z + dz / d * m; }
+  }
+  for (const p of live) {
+    if (Math.hypot(p.x, p.z) > R + 0.15) { // off the beach: into the sea
+      p.sea = tune.seaRespawn; p.hp -= tune.seaPenalty; p.vx = p.vz = 0; p.dash = 0; p.stun = 0;
+      sfx.splash(); events.push({ type: 'sea', p: p.i });
+      const m = models[p.i]; m.splash.visible = true; m.splash.position.set(p.x, -0.28, p.z); m.splashT = 0;
+    }
+  }
+}
+function killPlayer(p) {
+  p.alive = false; p.hp = 0; p.outAt = state.phaseT; p.vx = p.vz = 0; sfx.melt();
+  events.push({ type: 'melted', p: p.i });
+}
+function updateMelt(dt) {
+  const mult = (1 + tune.heatRamp * state.phaseT) * (state.round >= tune.lateSunRound ? tune.lateSunMult : 1);
+  state.heat = mult;
+  for (const p of state.players) {
+    if (!p.alive || p.sea > 0) continue;
+    p.inShade = inShade(p.x, p.z);
+    p.hp -= tune.meltSun * mult * (p.inShade ? tune.meltShade : 1) * dt;
+    if (!p.inShade) {
+      p.dripT -= dt;
+      if (p.dripT <= 0) {
+        p.dripT = 0.2;
+        state.drips.push({ x: p.x + (rng() - 0.5) * 0.5, z: p.z + (rng() - 0.5) * 0.5, r: 0.1 + rng() * 0.12, c: p.i, t: 0 });
+        if (state.drips.length > dripPool.length) state.drips.shift();
+      }
+    }
+    if (p.hp <= 0) killPlayer(p);
+  }
+  for (const d of state.drips) d.t += dt;
+}
+function endRound(w) {
+  state.winner = w; state.phase = 'win'; state.phaseT = 0;
+  if (w >= 0) state.players[w].wins++;
+  sfx.win(); events.push({ type: 'roundWin', p: w });
+}
+function updateRound(dt) {
+  state.phaseT += dt; state.t += dt;
+  const ps = state.players;
+  if (state.phase === 'intro') {
+    updatePlayers(dt, true);
+    if (state.phaseT >= tune.introTime) { state.phase = 'fight'; state.phaseT = 0; state.msg = ''; sfx.go(); }
+  } else if (state.phase === 'fight') {
+    const before = ps.filter(p => p.alive).map(p => ({ p, hp: p.hp }));
+    updateShades(dt); updatePlayers(dt, false); updateMelt(dt);
+    const alive = ps.filter(p => p.alive);
+    if (alive.length === 1) endRound(alive[0].i);
+    else if (alive.length === 0) { before.sort((a, b) => b.hp - a.hp); endRound(before.length ? before[0].p.i : -1); }
+    else if (state.phaseT > 90) { alive.sort((a, b) => b.hp - a.hp); endRound(alive[0].i); }
+  } else if (state.phase === 'win') {
+    updatePlayers(dt, true);
+    if (state.phaseT >= tune.winnerTime) {
+      const w = state.winner >= 0 ? ps[state.winner] : null;
+      if (w && w.wins >= tune.winsToMatch) {
+        state.gained = `${w.name} (${w.tag}) è il gelato più fresco!`; state.score = w.wins;
+        scene = 'results'; events.push({ type: 'matchWin', p: w.i });
+      } else { state.phase = 'board'; state.phaseT = 0; }
+    }
+  } else if (state.phase === 'board') {
+    if (state.phaseT >= tune.boardTime) newRound();
+  }
+}
+
+// ---- Drawing -----------------------------------------------------------------------------
+const v3 = new THREE.Vector3();
+function toScreen(x, y, z) { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
+function syncWorld(t) {
+  const st = state;
+  sunLight.position.set(Math.sin(st.sunAng) * 18, 22, -6);
+  foam.material.opacity = 0.45 + Math.sin(t * 1.7) * 0.15; foam.scale.setScalar(1 + Math.sin(t * 1.7) * 0.012);
+  const showShades = st.shades.length > 0;
+  st.shades.forEach((s, k) => {
+    if (s.kind === 'cloud') {
+      const v = cloudViews[k]; v.decal.visible = Math.hypot(s.cx, s.cz) < tune.arenaRadius + s.rx * 0.4; v.body.visible = true;
+      v.decal.position.set(s.cx, 0.02, s.cz); v.decal.scale.set(s.rx, s.rz, 1);
+      v.body.position.set(s.cx - Math.sin(st.sunAng) * 2, 7.5, s.cz - 2.5); v.body.scale.set(s.rx / 1.6, 0.6, s.rz / 1.4);
+    } else {
+      umb.visible = umbDecal.visible = true;
+      umb.position.set(s.x, s.hop >= 0 ? Math.sin(Math.min(1, s.hop) * Math.PI) * 0.6 : 0, s.z); umb.rotation.z = s.tilt;
+      umbDecal.position.set(s.cx, 0.021, s.cz); umbDecal.scale.set(s.rx, s.rz, 1);
+    }
+  });
+  if (!showShades) { cloudViews.forEach(v => { v.decal.visible = v.body.visible = false; }); umb.visible = umbDecal.visible = false; }
+  dripPool.forEach((m, k) => {
+    const d = st.drips[k];
+    if (!d) { m.visible = false; return; }
+    m.visible = true; m.material = dripMats[d.c]; m.position.set(d.x, 0.015 + k * 0.00002, d.z);
+    const s = d.r * Math.max(0.25, 1 - d.t / 14); m.scale.set(s, s * 0.8, 1);
+  });
+  st.players.forEach((p, i) => syncGelato(models[i], p, t));
+  for (let i = st.players.length; i < 4; i++) models[i].g.visible = false;
+  models.forEach(m => {
+    if (!m.splash.visible) return;
+    m.splashT = (m.splashT || 0) + 1 / 60; const s = 1 + m.splashT * 4; m.splash.scale.set(s, s, 1);
+    m.splash.material.opacity = Math.max(0, 0.8 - m.splashT * 1.2); if (m.splashT > 0.7) m.splash.visible = false;
+  });
+}
+function syncGelato(m, p, t) {
+  m.g.visible = true;
+  const hps = tune.hpPerScoop;
+  let y = 0;
+  if (p.sea > 0) y = -1.6 * Math.min(1, (tune.seaRespawn - p.sea) * 4) + (p.sea < 0.25 ? (0.25 - p.sea) * 6 : 0);
+  const winning = state.phase === 'win' && state.winner === p.i;
+  if (winning) y += Math.abs(Math.sin(t * 9)) * 0.7;
+  m.g.position.set(p.x, y, p.z);
+  m.g.rotation.y = Math.atan2(p.fx, p.fz);
+  const sp = Math.hypot(p.vx, p.vz) / tune.moveSpeed;
+  m.body.rotation.z = p.alive ? Math.sin(t * 15 + p.i) * 0.09 * Math.min(1, sp) + (p.stun > 0 ? Math.sin(t * 40) * 0.2 : 0) : Math.PI / 2;
+  m.body.rotation.x = p.dash > 0 ? 0.35 : 0;
+  const q = p.squash; m.body.scale.set(1 + q * 0.6, 1 - q, 1 + q * 0.6);
+  m.body.position.y = p.alive ? 0 : 0.33;
+  const n = p.alive ? Math.min(4, Math.max(1, Math.ceil(p.hp / hps))) : 0;
+  const frac = p.alive ? Math.max(0.15, (p.hp - (n - 1) * hps) / hps) : 0;
+  m.scoops.forEach((s, k) => {
+    s.visible = k < n;
+    const sc = k === n - 1 ? 0.5 + 0.5 * frac : 1;
+    s.scale.set(sc * (1 + (1 - frac) * 0.12 * (k === n - 1)), sc * 0.86, sc);
+    s.position.y = 1.0 + k * 0.5 - (k === n - 1 ? (1 - sc) * 0.25 : 0);
+  });
+  m.face.visible = n > 0;
+  if (n > 0) m.face.position.y = m.scoops[n - 1].position.y + 0.02;
+  const hot = p.alive && !p.inShade && state.phase === 'fight';
+  m.mat.emissive.setHex(hot ? 0x3a1200 : 0x000000);
+  m.ring.visible = p.alive && p.sea <= 0;
+  m.ringM.opacity = p.cool > 0 ? 0.3 : 0.9;
+  m.puddle.visible = !p.alive;
+  m.cone.visible = true;
+}
+function drawLabels() {
+  for (const p of state.players) {
+    if (p.sea > 0 && p.sea > tune.seaRespawn - 0.2) continue;
+    const top = p.alive ? 1.0 + Math.max(1, Math.ceil(p.hp / tune.hpPerScoop)) * 0.5 + 0.55 : 1.2;
+    const [sx, sy] = toScreen(p.x, top + (p.sea > 0 ? -1.4 : 0), p.z);
+    const c = PCSS[p.i], w = p.tag === 'BOT' ? 52 : 40;
+    rrect(sx - w / 2, sy - 30, w, 24, 8, 'rgba(40,20,10,.75)', c);
+    text(p.tag, sx, sy - 18, 16, c);
+    ctx.beginPath(); ctx.moveTo(sx - 7, sy - 6); ctx.lineTo(sx + 7, sy - 6); ctx.lineTo(sx, sy + 2); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+    if (!p.alive) text('squagliato', sx, sy + 16, 16, '#fff', 'center', 'rgba(40,20,10,.8)');
+  }
+}
+function drawHud() {
+  const ps = state.players, cw = 292, gap = 12, x0 = (W - (cw * 4 + gap * 3)) / 2;
+  ps.forEach((p, i) => {
+    const x = x0 + i * (cw + gap), y = 10;
+    rrect(x, y, cw, 64, 12, 'rgba(48,24,12,.72)', p.alive ? PCSS[i] : 'rgba(255,255,255,.25)');
+    rrect(x + 8, y + 8, 10, 48, 5, PCSS[i]);
+    text(`${p.name} · ${p.tag}`, x + 28, y + 21, 18, '#fff7e8', 'left');
+    for (let k = 0; k < tune.winsToMatch; k++) star2d(x + cw - 22 - (tune.winsToMatch - 1 - k) * 26, y + 21, 10, k < p.wins ? '#ffd23f' : 'rgba(255,255,255,.18)');
+    const hps = tune.hpPerScoop, n = Math.ceil(p.hpMax / hps);
+    for (let k = 0; k < n; k++) {
+      const f = Math.max(0, Math.min(1, (p.hp - k * hps) / hps));
+      scoopIcon(x + 38 + k * 30, y + 46, 10, f > 0 ? PCSS[i] : 'rgba(255,255,255,.15)');
+      if (f > 0 && f < 1) { ctx.fillStyle = 'rgba(48,24,12,.7)'; ctx.fillRect(x + 27 + k * 30, y + 35, 22, 22 * (1 - f) * 0.9); }
+    }
+    const status = !p.alive ? 'sciolto' : p.sea > 0 ? 'in acqua!' : p.inShade ? 'all\'ombra' : (state.phase === 'fight' ? 'al sole!' : '');
+    text(status, x + cw - 14, y + 46, 16, p.inShade ? '#9fc4ff' : '#ffb36b', 'right');
+    if (p.helped) text('+1 pallina', x + 40 + n * 30, y + 46, 16, '#ffe9a8', 'left');
+  });
+  rrect(W / 2 - 110, H - 50, 220, 38, 12, 'rgba(48,24,12,.6)');
+  sun2d(W / 2 - 78, H - 31, 11, state.heat || 1);
+  text(`Round ${state.round}`, W / 2 + 12, H - 31, 20, '#fff7e8');
+}
+function bigMsg(s, color, sub) {
+  text(s, W / 2, H / 2 - 20, 64, color, 'center', 'rgba(60,25,10,.85)');
+  if (sub) text(sub, W / 2, H / 2 + 36, 26, '#fff7e8', 'center', 'rgba(60,25,10,.85)');
+}
+function drawBoard() {
+  rrect(W / 2 - 300, H / 2 - 170, 600, 340, 24, 'rgba(48,24,12,.86)', '#ffd23f');
+  text('Classifica', W / 2, H / 2 - 128, 36, '#ffd23f');
+  const order = [...state.players].sort((a, b) => b.wins - a.wins);
+  order.forEach((p, k) => {
+    const y = H / 2 - 66 + k * 58;
+    rrect(W / 2 - 250, y - 22, 500, 46, 12, 'rgba(255,255,255,.07)');
+    scoopIcon(W / 2 - 220, y, 13, PCSS[p.i]);
+    text(`${p.name} · ${p.tag}`, W / 2 - 194, y, 22, '#fff7e8', 'left');
+    for (let s = 0; s < tune.winsToMatch; s++) star2d(W / 2 + 136 + s * 32, y, 13, s < p.wins ? '#ffd23f' : 'rgba(255,255,255,.18)');
+  });
+  const trail = state.players.filter(p => p.wins === Math.min(...state.players.map(q => q.wins)));
+  if (Math.max(...state.players.map(q => q.wins)) > trail[0].wins) text('Chi è ultimo parte con una pallina in più', W / 2, H / 2 + 150, 18, '#ffe9a8');
+}
+function render3d() { syncWorld(state.t); renderer.render(scene3, camera); }
+
+// ---- Scenes ----------------------------------------------------------------------------------
+function poseLineup(xs, t) {
+  if (!state.players.length || state.players.length !== xs.length || state.phase !== 'lineup') {
+    state.players = xs.map((x, i) => Object.assign(makePlayer(i), { x, z: 1.2, fx: 0, fz: 1, hp: tune.hpPerScoop * 3, hpMax: tune.hpPerScoop * 3 }));
+    state.phase = 'lineup';
+  }
+  state.players.forEach((p, i) => { p.fx = Math.sin(Math.sin(t * 1.3 + i) * 0.5); p.fz = Math.cos(Math.sin(t * 1.3 + i) * 0.5); });
+}
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      if (!state.shades.length) {
+        state.shades = [{ kind: 'cloud', x: -2, z: -4.5, vx: 0, vz: 0 }, { kind: 'cloud', x: 30, z: 30, vx: 0, vz: 0 }, { kind: 'umb', x: 6.2, z: -1.5, hop: -1, wait: 9, tilt: 0 }];
+        updateShadeShapes(0);
+      }
+      poseLineup([-6, -3, 0, 3], state.t);
+      state.players[1].hp = tune.hpPerScoop * 1.5; state.players[2].alive = true; state.players[3].hp = tune.hpPerScoop * 2.4;
+      render3d(); ctx.clearRect(0, 0, W, H);
+      state.players.forEach(p => { const [sx, sy] = toScreen(p.x, 0, p.z + 0.9); text(`Gelato ${p.name}`, sx, sy + 12, 18, '#fff', 'center', 'rgba(40,20,10,.85)'); });
+      let [ux, uy] = toScreen(6.2, 0, -0.4); text('Ombrellone', ux, uy + 12, 18, '#fff', 'center', 'rgba(40,20,10,.85)');
+      [ux, uy] = toScreen(-2, 0, -4.5); text('Ombra di nuvola', ux, uy, 18, '#fff', 'center', 'rgba(40,20,10,.85)');
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt;
+      const joinSeat = (i, c) => { if (!seats.includes(c) && !seats[i]) { seats[i] = c; sfx.join(i); joinT = tune.joinCountdown; events.push({ type: 'join', seat: i }); } };
+      if (KEYSETS[0].act.some(pressed)) joinSeat(0, 'k0');
+      if (KEYSETS[1].act.some(pressed)) joinSeat(1, 'k1');
+      if (touch.hit) { const free = [0, 1, 2, 3].find(i => !seats[i]); if (free != null) joinSeat(free, 't'); }
+      pads.forEach((pd, k) => { if (pd.aHit) { const free = [2, 3, 0, 1].find(i => !seats[i]); if (free != null) joinSeat(free, 'p' + k); } });
+      if (joinT >= 0) { joinT -= dt; if (joinT < 0) { startMatch(); scene = 'play'; } }
+    },
+    draw() {
+      poseLineup([-4.5, -1.5, 1.5, 4.5], state.t);
+      render3d(); ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
+      text(TITLE, W / 2, 92, 96, '#ffe9a8', 'center', '#7a3b10');
+      text('Restate all\'ombra. Spingete gli altri al sole.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      [0, 1, 2, 3].forEach(i => {
+        const [sx, sy] = toScreen([-4.5, -1.5, 1.5, 4.5][i], 0, 2.3);
+        const who = seats[i] ? (seats[i] === 't' ? `G${i + 1} · touch` : seats[i][0] === 'k' ? `G${i + 1} · tastiera` : `G${i + 1} · gamepad`) : 'BOT';
+        rrect(sx - 64, sy + 2, 128, 34, 10, seats[i] ? PCSS[i] : 'rgba(48,24,12,.7)', PCSS[i]);
+        text(who, sx, sy + 19, 16, seats[i] ? '#2b1a12' : '#fff7e8');
+      });
+      rrect(W / 2 - 330, H - 196, 660, 150, 16, 'rgba(48,24,12,.72)');
+      CONTROLS.forEach((c, i) => text(c, W / 2, H - 172 + i * 31, 19, '#fff7e8'));
+      const msg = joinT >= 0 ? `Si parte tra ${Math.ceil(joinT)}… (altri possono ancora entrare)` : TOUCH ? 'Tocca lo schermo per entrare (telefono in orizzontale): i posti vuoti li prendono i bot' : 'Premi il tuo tasto di spinta per entrare: i posti vuoti li prendono i bot';
+      text(msg, W / 2, H - 22, 22, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+    },
+  },
+  play: {
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      updateRound(dt);
+    },
+    draw() {
+      render3d(); ctx.clearRect(0, 0, W, H);
+      drawLabels(); drawHud(); drawTouch();
+      const st = state;
+      if (st.phase === 'intro') bigMsg(st.msg, '#ffe9a8', `Round ${st.round}${st.round >= tune.lateSunRound ? ' · il sole picchia più forte' : st.round > 1 ? ' · ombre più piccole' : ''}`);
+      else if (st.phase === 'win') {
+        const w = st.players[st.winner];
+        if (w) bigMsg(`${w.name} vince il round!`, PCSS[w.i], `${w.tag} · ${w.wins} su ${tune.winsToMatch}`); else bigMsg('Tutti sciolti!', '#fff7e8');
+      } else if (st.phase === 'board') drawBoard();
+    },
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape')) scene = 'play'; },
+    draw() { scenes.play.draw(); ctx.fillStyle = 'rgba(30,15,5,.45)'; ctx.fillRect(0, 0, W, H); bigMsg('Pausa', '#fff7e8', 'P per riprendere'); },
+  },
+  results: {
+    update() {
+      state.t += 1 / 60;
+      if (pressed('Enter') || pressed('Space') || touch.hit) { seats.fill(null); joinT = -1; reset(); scene = 'title'; }
+    },
+    draw() {
+      render3d(); ctx.clearRect(0, 0, W, H); drawLabels();
+      ctx.fillStyle = 'rgba(30,15,5,.35)'; ctx.fillRect(0, 0, W, H);
+      const w = state.players[state.winner];
+      text(state.gained, W / 2, H / 2 - 40, 52, w ? PCSS[w.i] : '#fff', 'center', 'rgba(60,25,10,.9)');
+      text(`${state.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al titolo`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
+    },
+  },
+};
+
+// ---- Loop --------------------------------------------------------------------------------------
+function step() {
+  pollPads();
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+  for (const pd of pads) pd.aHit = false;
+  touch.hit = false;
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now;
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+fit();
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
