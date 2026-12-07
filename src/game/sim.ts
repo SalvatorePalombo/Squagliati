@@ -3,6 +3,7 @@
 import { tune } from '../config';
 import { CHARS, CHAR_NAME } from './palette';
 import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, waveHits, wavePace, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
+import { ISOLA_DOORS, WALK, doorAt, onWalk } from './hub';
 import type { Castle, CharKind, Wave, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
 
 export interface Hooks {
@@ -53,8 +54,26 @@ export function makePlayer(i: number): Player {
     i, ctrl: seats[i], char: chars[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
     tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: CHAR_NAME[chars[i]],
     x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
-    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0, pound: false,
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0, pound: false, inside: '',
   };
+}
+/** The Lungomare: everyone on the boardwalk in front of the challenge's hut, facing the camera. */
+export function startHub(): void {
+  reset();
+  state.players = [0, 1, 2, 3].map(makePlayer);
+  const people = state.players.filter(p => p.ctrl);
+  people.forEach((p, k) => { p.x = (k - (people.length - 1) / 2) * 1.6; });
+  state.players.forEach(p => { p.z = (WALK.zBack + WALK.zFront) / 2; p.fx = 0; p.fz = 1; p.hp = p.hpMax = tune.hpPerScoop * 3; p.cool = 0; });
+  state.phase = 'hub';
+}
+/** Everyone comes out of the huts (after the options or the boat), a step in front of the door. */
+export function leaveHuts(): void {
+  for (const p of state.players) if (p.inside) { p.inside = ''; p.z = WALK.zBack + 0.8; p.squash = 0.4; }
+}
+/** One step on the boardwalk: people and bots walk (and may shove); the action at a door goes in or out. */
+export function updateHub(dt: number): void {
+  state.t += dt; state.phaseT += dt;
+  updatePlayers(dt, false);
 }
 export function startMatch(): void {
   reset();
@@ -185,6 +204,7 @@ function updateShades(dt: number): void {
 // ---- Bots ---------------------------------------------------------------------------------------
 function botThink(p: Player): void {
   const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
+  if (state.phase === 'hub') { botHub(p); return; }
   if (state.mode === 'onde') { botWaves(p); return; } // a jump needs timing to the frame
   b.t -= STEP; if (b.t > 0) return; b.t = tune.botThink * lvl.think * (0.8 + rng() * 0.4);
   if (state.mode === 'palloncino') { botBalloon(p); return; }
@@ -246,6 +266,18 @@ function botBalloon(p: Player): void {
     if (r > R - 2.2) { ix -= p.x / r * 1.2; iz -= p.z / r * 1.2; }
   }
   b.ix = ix; b.iz = iz;
+}
+/** On the Lungomare the bots stroll up and down, now and then stopping for a look: they never choose. */
+function botHub(p: Player): void {
+  const b = p.bot!; b.shove = false;
+  b.t -= STEP;
+  if (b.t <= 0) {
+    b.t = 1.5 + rng() * 3;
+    if (rng() < 0.35) { b.tx = p.x; b.tz = p.z; } // a pause
+    else { b.tx = WALK.x0 + 1 + rng() * (WALK.x1 - WALK.x0 - 2); b.tz = WALK.zBack + rng() * (WALK.zFront - WALK.zBack); }
+  }
+  const d = Math.hypot(b.tx - p.x, b.tz - p.z);
+  b.ix = d > 0.3 ? (b.tx - p.x) / d * 0.45 : 0; b.iz = d > 0.3 ? (b.tz - p.z) / d * 0.45 : 0;
 }
 /** Castelli: carry buckets home (throwing from range), stop a rival digging at home, knock
  *  buckets off rival carriers, and dig the rival castle when the buckets are taken. */
@@ -372,6 +404,12 @@ function updatePlayers(dt: number, frozen: boolean): void {
     }
     p.cool = Math.max(0, p.cool - dt);
     const inp: Input = frozen ? { x: 0, z: 0, shove: false } : (p.bot ? botInput(p) : hooks.humanInput(p));
+    if (state.phase === 'hub' && !p.ctrl) continue; // the Lungomare is the people's: the bots wait off stage
+    if (state.phase === 'hub') { // the Lungomare: in by a door, out again; inside, nothing moves
+      if (p.inside) { if (inp.shove) { p.inside = ''; p.z = WALK.zBack + 0.8; p.squash = 0.4; hooks.sfx('menu'); events.push({ type: 'out', p: p.i }); } continue; }
+      const d = inp.shove && p.stun <= 0 ? doorAt(ISOLA_DOORS, p.x) : null;
+      if (d) { p.inside = d.id; p.vx = p.vz = 0; hooks.sfx('join', p.i); events.push({ type: 'in', p: p.i, door: d.id }); continue; }
+    }
     let ix = inp.x, iz = inp.z; const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
     if (state.mode === 'onde') updateJump(p, dt, inp.shove);
     if (p.swept > 0) { // carried off by a high wave: no say until the sea
@@ -406,7 +444,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
     if (sp > 0.6 && p.stun <= 0) { const k = Math.min(1, dt * 12); p.fx += (p.vx / sp - p.fx) * k; p.fz += (p.vz / sp - p.fz) * k; const fl = Math.hypot(p.fx, p.fz) || 1; p.fx /= fl; p.fz /= fl; }
   }
   // bodies: bumps, shove hits, the umbrella pole
-  const live = ps.filter(p => p.alive && p.sea <= 0);
+  const live = ps.filter(p => p.alive && p.sea <= 0 && !p.inside && (state.phase !== 'hub' || p.ctrl)); // someone inside a hut, or a bot, is off the boardwalk
   const hitBy = (S: Player, T: Player, nx: number, nz: number): boolean => {
     if (S.dash > 0 && !S.hitSet!.has(T.i) && !mates(S, T)) {
       S.hitSet!.add(T.i); dropBucket(T); T.dig = 0; T.digOn = -1; T.vx = nx * tune.shoveForce; T.vz = nz * tune.shoveForce; T.stun = tune.stunTime; T.squash = 0.45;
@@ -437,6 +475,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       A.vx -= dx * bb; A.vz -= dz * bb; B.vx += dx * bb; B.vz += dz * bb;
     }
   }
+  if (state.phase === 'hub') for (const p of live) [p.x, p.z] = onWalk(p.x, p.z); // the boardwalk's ends and edges
   for (const c of state.castles) for (const p of live) { // castles are solid
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = rad + tune.castleRadius;
     if (d < m && d > 0) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; }
@@ -447,7 +486,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
     if (d < m && d > 0) { p.x = u.x + dx / d * m; p.z = u.z + dz / d * m; }
   }
   for (const p of live) {
-    if (Math.hypot(p.x, p.z) > R + 0.15) { // off the beach: into the sea, or carried off by the balloon
+    if (state.phase !== 'hub' && Math.hypot(p.x, p.z) > R + 0.15) { // off the beach: into the sea, or carried off by the balloon (the Lungomare has its own edges)
       const bl = state.balloon;
       if (state.mode === 'palloncino' && bl && bl.holder === p.i && p.lift > tune.liftDrift) {
         state.balloon = null; state.balloonGap = tune.balloonGap; killPlayer(p, 'flown'); continue;

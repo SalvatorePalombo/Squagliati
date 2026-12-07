@@ -5,6 +5,8 @@ import { tune } from './config';
 import { params } from './hook';
 import { H, W, world } from './screen';
 import { PCOL, PDARK, TCOL } from './game/palette';
+import { BACKDROP, PX } from './game/hub';
+import lungomareUrl from './models/lungomare';
 import { buildCast, type Act, type CharView } from './cast';
 import { MAX_DRIPS } from './game/sim';
 import type { CharKind, FxName, Player, State } from './game/types';
@@ -87,6 +89,7 @@ function buildIsland(): void {
     m.userData = { a, r, k: Math.random() * 6 }; scene3.add(m); return m;
   });
 }
+const islandFrom = scene3.children.length; // everything from here to the shells is the island
 buildIsland();
 
 // starfish and shells, plump and toy-like, kept off the middle of the arena
@@ -123,6 +126,62 @@ function conch(x: number, z: number, rot: number): void {
 starfish(-6.2, 2.2, 0xd8304a, 0.3); starfish(-4.6, -1.4, 0xf07a2e, 1.1); starfish(2.6, -1.9, 0xe8505e, 0.6, 0.75);
 starfish(6.1, 0.2, 0xf07a2e, 2.0); starfish(5.2, 5.6, 0xd8304a, 0.9, 0.85); starfish(-2.2, -6.9, 0xf07a2e, 2.6, 0.8);
 scallop(6.6, -3.5, 0.5); scallop(-5.6, 4.8, -0.8); conch(7.3, -2.0, 0.4); conch(-1.6, 1.6, 2.2); conch(-7.2, -2.6, 1.4);
+/** The island and its shells, in one group. */
+const islandSet = new THREE.Group();
+for (const o of scene3.children.slice(islandFrom)) if (!waves.includes(o as THREE.Mesh)) islandSet.add(o);
+scene3.add(islandSet);
+
+// ---- The Lungomare: the hub, seen from the side. The painted backdrop (Gemini) stands on a plane
+// facing a camera that looks down at the boardwalk without perspective, so the characters walking
+// on the ground (src/game/hub.ts maps its rows) stand on the boardwalk in the picture. Only the
+// backdrop, the characters and their effects are on layer 1, the one this camera sees.
+const HUB = 1;
+const hubCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 120);
+hubCam.layers.set(HUB);
+const hubDir = new THREE.Vector3(0, -Math.sin(BACKDROP.tilt), -Math.cos(BACKDROP.tilt)); // the way it looks
+const backdropTex = new THREE.TextureLoader().load(lungomareUrl); // a data: URL, loaded as a plain image
+backdropTex.colorSpace = THREE.SRGBColorSpace;
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(BACKDROP.w * PX, BACKDROP.worldH), new THREE.MeshBasicMaterial({ map: backdropTex, fog: false, depthWrite: false }));
+backdrop.rotation.x = -BACKDROP.tilt; // facing the camera
+backdrop.position.copy(hubDir).multiplyScalar(14); backdrop.renderOrder = -10; backdrop.layers.set(HUB);
+scene3.add(backdrop);
+for (const l of scene3.children) if ((l as THREE.Light).isLight) l.layers.enable(HUB);
+/** The hub camera's half view in world units, and where it is looking along the boardwalk. */
+const hubView = { halfW: 1, halfH: 1, x: 0 };
+function sizeHubCam(): void {
+  const aspect = camera.aspect, fullW = BACKDROP.w * PX / 2;
+  // fill the screen's height with the picture; a screen wider than the picture fills its width instead
+  hubView.halfH = BACKDROP.worldH / 2; hubView.halfW = hubView.halfH * aspect;
+  if (hubView.halfW > fullW) { hubView.halfW = fullW; hubView.halfH = fullW / aspect; }
+  Object.assign(hubCam, { left: -hubView.halfW, right: hubView.halfW, top: hubView.halfH, bottom: -hubView.halfH });
+  hubCam.updateProjectionMatrix();
+}
+/** Points the hub camera at x along the boardwalk, kept within the picture's ends. */
+function aimHub(x: number): void {
+  const lim = Math.max(0, BACKDROP.w * PX / 2 - hubView.halfW);
+  hubView.x = Math.max(-lim, Math.min(lim, x));
+  hubCam.position.set(hubView.x, 0, 0).addScaledVector(hubDir, -30); hubCam.lookAt(hubView.x, 0, 0) ;
+  hubCam.updateMatrixWorld();
+}
+/** A backdrop pixel on the overlay, in logical pixels: for the names on the huts' plaques. */
+export function backdropToScreen(col: number, row: number): [number, number] {
+  const X = (col - BACKDROP.w / 2) * PX, V = (BACKDROP.h / 2 - row) * PX;
+  return [(X - hubView.x + hubView.halfW) / (2 * hubView.halfW) * W, (hubView.halfH - V) / (2 * hubView.halfH) * H];
+}
+/** World units on screen per backdrop pixel, so the names on the plaques can be sized to them. */
+export const backdropScale = (): number => H / (2 * hubView.halfH) * PX;
+let hubOn = false;
+/** Where the hub camera should look: the people's middle, eased (main.ts sets it each frame). */
+export const hubFocus = { x: 0 };
+function syncHub(st: State): void {
+  hubOn = st.phase === 'hub';
+  if (!hubOn) return;
+  sizeHubCam();
+  aimHub(hubView.x + (hubFocus.x - hubView.x) * 0.08);
+  // everything the characters are made of, and their effects, on the hub camera's layer too
+  for (const m of models) { m.g.traverse(o => o.layers.enable(HUB)); m.shadow.layers.enable(HUB); }
+  for (const b of bits) b.m.layers.enable(HUB);
+}
 
 // shade decals and their casters: the shade is darker warm sand with a slightly soft rim
 const shadeMat = new THREE.MeshBasicMaterial({ color: 0x7a4206, map: spotTex(0.86), transparent: true, opacity: 0.34, depthWrite: false });
@@ -216,7 +275,7 @@ const models = [0, 1, 2, 3].map(makeSeat);
 function freshness(p: Player, st: State): number { return st.mode === 'ombra' && p.hpMax > 0 ? Math.max(0, Math.min(1, p.hp / p.hpMax)) : 1; }
 /** The top of a character's head above the sand (lift not included). */
 export function charTop(p: Player, st: State): number {
-  return models[p.i].cast[p.char].height * (0.72 + 0.28 * freshness(p, st));
+  return models[p.i].cast[p.char].height * (0.72 + 0.28 * freshness(p, st)) * (st.phase === 'hub' ? tune.hubCharScale : 1);
 }
 // drips left on the sand
 const dripGeo = new THREE.CircleGeometry(1, 10);
@@ -551,10 +610,10 @@ function updateFx(st: State): void {
 
 const v3 = new THREE.Vector3();
 /** A world point on the overlay, in logical pixels. */
-export function toScreen(x: number, y: number, z: number): [number, number] { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
+export function toScreen(x: number, y: number, z: number): [number, number] { v3.set(x, y, z).project(hubOn ? hubCam : camera); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
 
 function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
-  m.g.visible = true;
+  m.g.visible = !p.inside && (st.phase !== 'hub' || !!p.ctrl); // gone into a hut on the Lungomare; bots are not on it
   for (const c of Object.values(m.cast)) c.root.visible = c.kind === p.char;
   const c = m.cast[p.char];
   let y = 0;
@@ -565,6 +624,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   const winning = st.phase === 'win' && (st.winners.includes(p.i) || st.winner === p.i);
   if (winning) y += Math.abs(Math.sin(t * 9)) * 0.7;
   m.g.position.set(p.x, y, p.z);
+  m.g.scale.setScalar(st.phase === 'hub' ? tune.hubCharScale : 1); // a touch bigger next to the huts' doors
   m.g.rotation.y = Math.atan2(p.fx, p.fz);
   const sp = Math.hypot(p.vx, p.vz) / tune.moveSpeed;
   const upright = p.alive || flown;
@@ -592,7 +652,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.ringM.color.setHex(st.mode === 'castelli' && st.teams.length ? TCOL[st.teams[p.i]] : PCOL[p.i]);
   m.ringM.opacity = p.cool > 0 ? 0.3 : 0.9;
   m.puddle.visible = !p.alive && !flown && (p.char === 'gelato' || p.out === 'popped');
-  m.shadow.visible = p.alive && p.sea <= 0;
+  m.shadow.visible = p.alive && p.sea <= 0 && !p.inside && (st.phase !== 'hub' || !!p.ctrl);
   m.shadow.position.set(p.x, 0.028, p.z);
   m.shadow.scale.setScalar(Math.max(0.4, 1 - p.lift * 0.5 - p.air * 0.35));
 }
@@ -633,6 +693,7 @@ export function render3d(st: State): void {
   syncBalloon(st);
   syncCastles(st);
   syncWaves(st);
+  syncHub(st);
   updateFx(st);
-  renderer.render(scene3, camera);
+  renderer.render(scene3, hubOn ? hubCam : camera);
 }

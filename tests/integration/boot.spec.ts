@@ -27,14 +27,19 @@ test('boots to the title screen with no errors @boot', async ({ page }) => {
 
 type P = { x: number; z: number; hp: number; wins: number };
 test('G1 joins, the match starts, G1 moves, and the same seed repeats it exactly', async ({ page }) => {
-  async function run(): Promise<{ picking: string; scene: string; moved: number; players: P[] }> {
+  async function run(): Promise<{ picking: string; scene: string; moved: number; players: P[] }> { // seats, then the Pontile, then a match
     await open(page, 'manual=1&render=cheap&seed=7');
     return page.evaluate(() => {
       const g = window.game!;
       const ps = (): P[] => (g.state as { players: P[] }).players;
       g.press('Space'); g.step(1, false); g.step(200, false); // join, then the countdown
       const picking = g.scene;
-      g.press('Space'); g.step(1, false); g.step(100, false); // confirm the character, then the round's intro
+      g.press('Space'); g.step(1, false); // confirm the character: on to the Lungomare
+      const st = g.state as { players: P[] }; const me = st.players[0] as P & { x: number; z: number };
+      me.x = (372 - 1493 / 2) * 12 / 640; // in front of the Ombra contesa door (src/game/hub.ts)
+      g.press('Space'); g.step(1, false); // in by the door
+      g.step(Math.round((3 + 0.2) * 60), false); // its countdown
+      g.step(100, false); // the round's intro
       const x0 = ps()[0].x;
       g.hold('KeyD', true); g.step(60, false); g.hold('KeyD', false);
       const moved = ps()[0].x - x0;

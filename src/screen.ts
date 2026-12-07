@@ -42,6 +42,12 @@ export function rrect(x: number, y: number, w: number, h: number, r: number, fil
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
 }
+/** A little gold cup, for the cups won in a hut. */
+export function cup2d(x: number, y: number, r: number): void {
+  ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#7a4a10'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y - r); ctx.quadraticCurveTo(x + r, y + r * 0.3, x, y + r * 0.4); ctx.quadraticCurveTo(x - r, y + r * 0.3, x - r, y - r); ctx.fill(); ctx.stroke();
+  ctx.fillRect(x - r * 0.15, y + r * 0.35, r * 0.3, r * 0.5); ctx.fillRect(x - r * 0.55, y + r * 0.8, r * 1.1, r * 0.3);
+}
 export function star2d(x: number, y: number, r: number, fill: string): void {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }

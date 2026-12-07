@@ -63,6 +63,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Quarto minigioco: Onde (tasto azione = salto; basse si saltano, alte si scansano dalla striscia blu, atterrare sugli altri li schiaccia; 3 palline, l'ultimo sull'isola vince); le onde salgono sulla riva seguendo il bordo *(you said: "onde mi piace tantissimo")*
 - [x] Onde in stile giocattolo dai riferimenti Gemini (design/riferimento-onde-*.jpeg): gelatina turchese lucida a ricciolo, schiuma a bolle, gocce; ondeggiano come gelatina *(you said: "sì tieni la grafica")*
 - [x] Onde: schianto (in aria premi di nuovo: piombi giù, l'anello di sabbia spinge via e frastorna chi è vicino) *(you said: "vai con l'atterraggio pesante" · "vai")*
+- [x] Il Lungomare al posto del menu: scenografia di Gemini (design/riferimento-lungomare.png) vista di lato, i giocatori (senza bot) camminano sulla passerella ed entrano nelle cabine; si parte quando tutti sono nella stessa; chiosco Opzioni, barca per la Foresta (presto), coppe vinte sotto le porte *(you said: "la amo così, rendimela giocabile" · "mi piace tutto")*
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
@@ -92,7 +93,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 **Ordine di costruzione** (un punto a sessione, poi si gioca):
 1. Castelli di sabbia
 2. Onde
-3. Il Pontile al posto del menu: una piazzetta sull'acqua da girare coi personaggi, una cabina da spiaggia per minigioco con zerbino (si parte quando tutti gli umani sono sullo stesso zerbino), cabine bloccate con le assi, barchetta per il mondo dopo, bacheca dei trofei; Avventura = la sfida del mondo, Partita libera = la cabina che vuoi *(you said: "e se invece di un menù facessimo una selezione alla crash bash? non proprio uguale" · "vai così")*
+3. ✅ Il Lungomare (prima idea: il Pontile dall'alto, scartato) al posto del menu: una piazzetta sull'acqua da girare coi personaggi, una cabina da spiaggia per minigioco con zerbino (si parte quando tutti gli umani sono sullo stesso zerbino), cabine bloccate con le assi, barchetta per il mondo dopo, bacheca dei trofei; Avventura = la sfida del mondo, Partita libera = la cabina che vuoi *(you said: "e se invece di un menù facessimo una selezione alla crash bash? non proprio uguale" · "vai così")*
 4. Arena della Foresta
 5. I 4 minigiochi della Foresta
 6. Arena della Neve e i suoi 4 minigiochi

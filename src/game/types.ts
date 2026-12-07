@@ -51,6 +51,8 @@ export interface Player {
   air: number; vy: number; swept: number;
   /** Onde: diving down in a ground pound (the action pressed again mid-air). */
   pound: boolean;
+  /** On the Lungomare: the id of the hut they went into ('' = out on the boardwalk). */
+  inside: string;
 }
 
 export type OutReason = 'melted' | 'popped' | 'flown' | 'washed';
@@ -96,7 +98,7 @@ export interface Balloon {
   tickT: number;
 }
 
-export type Phase = 'title' | 'lineup' | 'intro' | 'fight' | 'win' | 'board';
+export type Phase = 'title' | 'lineup' | 'intro' | 'fight' | 'win' | 'board' | 'hub';
 
 export interface State {
   t: number;

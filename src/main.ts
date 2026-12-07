@@ -5,8 +5,9 @@ import { CONFIG, tune } from './config';
 import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
-import { H, W, arrow2d, balloonIcon, bucketIcon, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
-import { charTop, closeCamera, fx, render3d, sizeRenderer, splashAt, toScreen } from './world';
+import { H, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { backdropScale, backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
+import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
@@ -22,7 +23,6 @@ const CONTROLS = [
 
 // ---- Options: kept in this browser only ------------------------------------------------------
 const GAMES: Games[] = ['alternati', 'ombra', 'palloncino', 'castelli', 'onde'];
-const GAMES_NAME: Record<Games, string> = { alternati: 'Tutti a turno', ombra: 'Solo Ombra contesa', palloncino: 'Solo Palloncino', castelli: 'Solo Castelli di sabbia', onde: 'Solo Onde' };
 const BOTS: BotLevel[] = ['facili', 'normali', 'tosti'];
 const BOTS_NAME: Record<BotLevel, string> = { facili: 'Facili', normali: 'Normali', tosti: 'Tosti' };
 const SAVE_KEY = 'squagliati.settings';
@@ -40,7 +40,6 @@ function saveSettings(): void { try { localStorage.setItem(SAVE_KEY, JSON.string
 const cycle = <T,>(list: T[], v: T, d: number): T => list[(list.indexOf(v) + d + list.length) % list.length];
 const OPTION_ROWS = [
   { label: 'Round da vincere', show: () => `${sim.settings.wins}`, change: (d: number) => { sim.settings.wins = Math.min(5, Math.max(1, sim.settings.wins + d)); } },
-  { label: 'Minigiochi', show: () => GAMES_NAME[sim.settings.games], change: (d: number) => { sim.settings.games = cycle(GAMES, sim.settings.games, d); } },
   { label: 'Bot', show: () => BOTS_NAME[sim.settings.bots], change: (d: number) => { sim.settings.bots = cycle(BOTS, sim.settings.bots, d); } },
   { label: 'Volume', show: () => `${Math.round(sim.settings.volume * 100)}%`, change: (d: number) => { sim.settings.volume = Math.round(Math.min(1, Math.max(0, sim.settings.volume + d * 0.1)) * 10) / 10; setVolume(sim.settings.volume); } },
 ];
@@ -49,7 +48,7 @@ const OPT = { w: 640, rowH: 64, top: 200 };
 const optLeft = (): number => W / 2 - OPT.w / 2;
 const optButton = (): { x: number; y: number; w: number; h: number } => ({ x: W - 210, y: 196, w: 180, h: 48 });
 const inBox = (b: { x: number; y: number; w: number; h: number }): boolean => tap.on && tap.x >= b.x && tap.x <= b.x + b.w && tap.y >= b.y && tap.y <= b.y + b.h;
-function summary(): string { const st = sim.settings; return `Primo a ${st.wins} · ${GAMES_NAME[st.games]} · Bot ${BOTS_NAME[st.bots].toLowerCase()}`; }
+function summary(): string { const st = sim.settings; return `Primo a ${st.wins} · Bot ${BOTS_NAME[st.bots].toLowerCase()}`; }
 
 sim.setHooks({ humanInput, sfx, splash: splashAt, fx });
 const { seats, events } = sim;
@@ -59,6 +58,7 @@ let scene = '';
 // ---- HUD -------------------------------------------------------------------------------------
 function drawLabels(): void {
   for (const p of sim.state.players) {
+    if (p.inside || (sim.state.phase === 'hub' && !p.ctrl)) continue; // in a hut: its tag is on the door; bots are off the Lungomare
     if (p.sea > 0 && p.sea > tune.seaRespawn - 0.2) continue;
     if (p.out === 'flown') continue;
     const top = p.alive ? charTop(p, sim.state) + 0.25 + p.lift * 1.6 + p.air : 1.2;
@@ -176,7 +176,7 @@ const fsButton = {
   get x() { return scene === 'title' ? W - 250 : W - 112; },
   get y() { return scene === 'title' ? 220 : 122; },
   r: BTN_R,
-  enabled: () => scene === 'title' || scene === 'play' || scene === 'pause',
+  enabled: () => scene === 'title' || scene === 'play' || scene === 'pause' || scene === 'hub',
   act: () => { toggleFullscreen(); sfx('menu'); },
 };
 const pauseButton = {
@@ -197,9 +197,28 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
   }
 }
 let pauseSel = 0;
-const PAUSE_ITEMS = ['Riprendi', 'Esci al titolo'];
-const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 130, y: H / 2 + 40 + i * 72, w: 260, h: 58 });
+const PAUSE_ITEMS = ['Riprendi', 'Torna al pontile', 'Esci al titolo'];
+const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 140, y: H / 2 + 10 + i * 68, w: 280, h: 56 });
 function toTitle(): void { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
+
+// ---- The Lungomare: cups won in each hut, kept in this browser; what was chosen; how to get there
+const CUPS_KEY = 'squagliati.coppe';
+let cups: Record<string, number> = {};
+try { cups = JSON.parse(localStorage.getItem(CUPS_KEY) || '{}') || {}; } catch { cups = {}; }
+function addCup(id: string): void { cups[id] = (cups[id] ?? 0) + 1; try { localStorage.setItem(CUPS_KEY, JSON.stringify(cups)); } catch { /* not kept */ } }
+/** The hut that started the match in play, so the cup goes to it. */
+let playing: Door | null = null;
+let hubT = -1, hubDoor = '', hubMsg = '', hubMsgT = 0, optFrom = 'title';
+const humans = (): typeof sim.state.players => sim.state.players.filter(p => p.ctrl);
+function enterHub(): void { sim.startHub(); hubT = -1; hubDoor = ''; scene = 'hub'; }
+/** What a chosen hut does. The options and the boat leave everyone on the boardwalk again. */
+function launch(d: Door): void {
+  hubT = -1; hubDoor = '';
+  if (d.kind === 'opzioni') { sim.leaveHuts(); optFrom = 'hub'; optSel = 0; scene = 'options'; sfx('menu'); return; }
+  if (d.kind === 'barca') { sim.leaveHuts(); hubMsg = 'La Foresta arriva presto!'; hubMsgT = 2.5; sfx('menu'); return; }
+  playing = d; sim.settings.games = d.kind === 'sfida' ? 'alternati' : d.game!;
+  sim.startMatch(); scene = 'play';
+}
 
 // ---- Scenes ----------------------------------------------------------------------------------
 type Scene = { update(dt: number): void; draw(): void };
@@ -331,7 +350,7 @@ const scenes: Record<string, Scene> = {
         if (d) { sim.chars[i] = cycle(CHARS, sim.chars[i], d); ready[i] = false; sim.pickBotChars(true); sfx('menu'); }
         else if (ok && !ready[i]) { ready[i] = true; sfx('join', i); }
       }
-      if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) { sim.startMatch(); scene = 'play'; }
+      if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) enterHub();
     },
     draw() {
       poseLineup(SEAT_X, sim.state.t);
@@ -355,7 +374,7 @@ const scenes: Record<string, Scene> = {
   },
   options: {
     update() {
-      const back = (): void => { saveSettings(); sfx('menu'); scene = 'title'; };
+      const back = (): void => { saveSettings(); sfx('menu'); scene = optFrom; optFrom = 'title'; };
       if (pressed('Escape') || pressed('KeyO')) { back(); return; }
       let dy = 0, dx = 0;
       if (pressed('KeyW') || pressed('ArrowUp')) dy = -1;
@@ -381,7 +400,7 @@ const scenes: Record<string, Scene> = {
       }
     },
     draw() {
-      scenes.title.draw();
+      if (optFrom === 'hub') scenes.hub.draw(); else scenes.title.draw();
       ctx.fillStyle = 'rgba(30,15,5,.6)'; ctx.fillRect(0, 0, W, H);
       const x0 = optLeft();
       rrect(x0 - 30, OPT.top - 110, OPT.w + 60, OPTION_ROWS.length * OPT.rowH + 230, 24, 'rgba(48,24,12,.95)', '#ffd23f');
@@ -401,10 +420,69 @@ const scenes: Record<string, Scene> = {
       text(TOUCH ? 'Tocca a sinistra o a destra di un valore per cambiarlo' : 'Su e giù per scegliere, sinistra e destra per cambiare, Esc per uscire', W / 2, dy + 86, 18, '#fff7e8');
     },
   },
+  hub: {
+    update(dt) {
+      if (pressed('Escape')) { toTitle(); sfx('menu'); return; }
+      sim.updateHub(dt);
+      hubMsgT = Math.max(0, hubMsgT - dt);
+      const hs = humans(), d = consensus(ISOLA_DOORS, hs.map(p => p.inside));
+      const out = hs.filter(p => !p.inside); // the camera follows whoever is still choosing
+      hubFocus.x = (out.length ? out : hs).reduce((a, p) => a + p.x, 0) / Math.max(1, (out.length ? out : hs).length);
+      if (!d) { hubT = -1; hubDoor = ''; }
+      else if (d.id !== hubDoor) { hubDoor = d.id; hubT = tune.hubCountdown; }
+      else if (hubT >= 0) {
+        const before = Math.ceil(hubT); hubT -= dt;
+        if (Math.ceil(hubT) < before && hubT > 0) sfx('tick');
+        if (hubT <= 0) launch(d);
+      }
+    },
+    draw() {
+      const st = sim.state;
+      render3d(st); ctx.clearRect(0, 0, W, H);
+      const hs = humans(), inside = headcount(hs.map(p => p.inside)), k = backdropScale();
+      for (const d of ISOLA_DOORS) {
+        // its name on the hut's plaque; the boat's on a sign over the jetty
+        const [px, py] = backdropToScreen(d.plaque[0], d.plaque[1]);
+        if (d.kind === 'barca' || d.kind === 'opzioni') rrect(px - 62 * k / 1.1, py - 15, 124 * k / 1.1, 30, 10, 'rgba(90,52,24,.88)', d.color);
+        text(d.label, px, py, Math.max(12, Math.min(22, (d.kind === 'sfida' ? 20 : 15) * k)), d.kind === 'barca' || d.kind === 'opzioni' ? '#fff7e8' : '#5a3418');
+        if (d.kind === 'barca') text('presto!', px, py + 26, 14, '#ffd23f', 'center', 'rgba(40,20,10,.85)');
+        // who is inside: their tags on the door; the cups won here under it
+        const [dx, dy] = backdropToScreen(d.col, d.foot - 45);
+        hs.filter(p => p.inside === d.id).forEach((p, i, a) => {
+          const x = dx + (i - (a.length - 1) / 2) * 44;
+          rrect(x - 20, dy - 14, 40, 28, 9, PCSS[p.i], '#3a1d08'); text(p.tag, x, dy, 15, '#2b1a12');
+        });
+        const n = inside.get(d.id) ?? 0, c = cups[d.id] ?? 0;
+        const [fx2, fy] = backdropToScreen(d.col, d.foot + 4);
+        if (n > 0 && hs.length > 1) text(`${n}/${hs.length} dentro`, fx2, fy - 12, 15, '#fff7e8', 'center', 'rgba(40,20,10,.85)');
+        if (c > 0) { cup2d(fx2 - 10, fy + 8, 8); text(`${c}`, fx2 + 2, fy + 8, 15, '#ffd23f', 'left', 'rgba(40,20,10,.85)'); }
+      }
+      drawLabels();
+      // a hint over whoever stands at a door
+      for (const p of hs) {
+        if (p.inside) continue;
+        const d = doorAt(ISOLA_DOORS, p.x);
+        if (!d) continue;
+        const [sx, sy] = toScreen(colToX(d.col), 0, p.z);
+        text(TOUCH ? 'tocca per entrare' : `${p.ctrl === 'k1' ? 'Invio' : p.ctrl === 'k0' ? 'Spazio' : 'A'}: entra`, sx, sy + 22, 15, '#fff7e8', 'center', 'rgba(40,20,10,.85)');
+      }
+      rrect(W / 2 - 280, 12, 560, 66, 18, 'rgba(48,24,12,.78)', '#ffd23f');
+      text('Il Lungomare', W / 2, 36, 28, '#ffd23f');
+      text(hs.length > 1 ? 'Entrate tutti nella stessa cabina per scegliere il gioco' : 'Entra in una cabina per scegliere il gioco', W / 2, 62, 17, '#fff7e8');
+      const d = ISOLA_DOORS.find(q => q.id === hubDoor);
+      if (d && hubT > 0) {
+        const what = d.kind === 'sfida' ? "Sfida dell'Isola: tutti e quattro i giochi" : d.kind === 'opzioni' ? 'Si aprono le opzioni' : d.kind === 'barca' ? 'Si sale in barca' : `Si gioca a ${d.label}`;
+        bigMsg(`${Math.ceil(hubT)}`, d.color, what);
+      }
+      if (hubMsgT > 0) bigMsg(hubMsg, '#ffe9a8');
+      drawTouch(); drawRoundButton(fsButton, 'full');
+      text('Esc: torna al titolo', W - 20, H - 20, 16, '#fff7e8', 'right', 'rgba(40,20,10,.8)');
+    },
+  },
   play: {
     update(dt) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
-      if (sim.updateRound(dt) === 'match') scene = 'results';
+      if (sim.updateRound(dt) === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) addCup(playing.id); } // a cup when a person wins
     },
     draw() {
       const st = sim.state;
@@ -435,7 +513,7 @@ const scenes: Record<string, Scene> = {
       if (dy) { pauseSel = (pauseSel + dy + PAUSE_ITEMS.length) % PAUSE_ITEMS.length; sfx('menu'); }
       let pick = pressed('Space') || pressed('Enter') || pads.some(p => p.aHit) ? pauseSel : -1;
       PAUSE_ITEMS.forEach((_, i) => { if (inBox(pauseBox(i))) pick = i; });
-      if (pick === 0) { scene = 'play'; sfx('menu'); } else if (pick === 1) { toTitle(); sfx('menu'); }
+      if (pick === 0) { scene = 'play'; sfx('menu'); } else if (pick === 1) { enterHub(); sfx('menu'); } else if (pick === 2) { toTitle(); sfx('menu'); }
     },
     draw() {
       scenes.play.draw(); ctx.fillStyle = 'rgba(30,15,5,.55)'; ctx.fillRect(0, 0, W, H);
@@ -451,7 +529,7 @@ const scenes: Record<string, Scene> = {
   results: {
     update() {
       sim.state.t += 1 / 60;
-      if (pressed('Enter') || pressed('Space') || tap.on) { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
+      if (pressed('Enter') || pressed('Space') || tap.on) enterHub();
     },
     draw() {
       const st = sim.state;
@@ -459,7 +537,7 @@ const scenes: Record<string, Scene> = {
       ctx.fillStyle = 'rgba(30,15,5,.35)'; ctx.fillRect(0, 0, W, H);
       const w = st.players[st.winner];
       text(st.gained, W / 2, H / 2 - 40, 52, w ? PCSS[w.i] : '#fff', 'center', 'rgba(60,25,10,.9)');
-      text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al titolo`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
+      text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al pontile`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
     },
   },
 };

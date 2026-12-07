@@ -112,3 +112,7 @@
 - `jellyDamp`: 1/s damping: lower wobbles longer
 - `hopHeight`: units each step lifts the character at full speed
 - `hopRate`: hops per second at full speed
+
+## Il Lungomare
+- `hubCountdown`: s everyone must stay inside the same hut before its game starts
+- `hubCharScale`: how much bigger the characters stand on the Lungomare, next to the huts' doors
