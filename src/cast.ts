@@ -1,10 +1,11 @@
-// The cast in 3D: the gelato is a model made with Hunyuan 3D; the others are built from simple
+// The cast in 3D: the gelato, the crocodile and the penguin are models made with Hunyuan 3D; the others are built from simple
 // shapes, each with its own silhouette. Every character faces +z. The seat's colour is on the ring
 // at their feet, and on the gelato, whose flavour is the seat's colour.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import gelatoData from './models/gelato-hd';
 import coccodrilloData from './models/coccodrillo-hd';
+import pinguinoData from './models/pinguino-hd';
 import { PCOL, PDARK } from './game/palette';
 import type { CharKind } from './game/types';
 
@@ -118,28 +119,6 @@ function granchio(): CharView {
     legs.forEach((h, i) => { const sx = i < 3 ? 1 : -1, sw = legSwing(p, (i % 2) * Math.PI + (sx > 0 ? 0 : Math.PI)); ease(h, sw, sx * Math.abs(sw) * 0.4, k); });
   };
   return { kind: 'granchio', root, skin, height: 1.35, rig };
-}
-
-function pinguino(): CharView {
-  const root = new THREE.Group(), skin = lam(0x34426a), orange = lam(0xff9a2e);
-  add(root, sphere(0.45, 18), skin, 0, 0.66, 0, [1, 1.4, 0.95]);
-  add(root, sphere(0.37, 16), lam(0xf4f1e8), 0, 0.6, 0.25, [0.85, 1.15, 0.6]); // the belly sits proud of the body, so the two never flicker
-  const flips: THREE.Group[] = [], feet: THREE.Group[] = [];
-  for (const sx of [1, -1]) {
-    const sh = joint(root, sx * 0.4, 0.92, 0); flips.push(sh);
-    add(sh, sphere(0.2, 10), skin, sx * 0.07, -0.2, 0, [0.35, 1, 0.8]).rotation.z = sx * 0.4;
-    const hip = joint(root, sx * 0.15, 0.12, 0.02); feet.push(hip);
-    add(hip, sphere(0.13, 10), orange, 0, -0.07, 0.12, [1, 0.4, 1.5]);
-  }
-  const beak = add(root, new THREE.ConeGeometry(0.09, 0.26, 10), orange, 0, 1.0, 0.46); beak.rotation.x = Math.PI / 2;
-  for (const sx of [-1, 1]) add(root, sphere(0.13, 10), lam(0xf4f1e8), sx * 0.14, 1.12, 0.27, [1, 1.1, 0.5]); // white eye patches, readable from above
-  eyes(root, 1.13, 0.33, 0.14, 0.075);
-  const rig = (p: Pose): void => {
-    const k = easeK(p);
-    flips.forEach((f, i) => { const [rx, rz] = armPose(p, i ? -1 : 1, true); ease(f, rx, rz, k); });
-    feet.forEach((h, i) => ease(h, legSwing(p, i * Math.PI), 0, k));
-  };
-  return { kind: 'pinguino', root, skin, height: 1.35, rig };
 }
 
 function cocco(): CharView {
@@ -321,6 +300,17 @@ const GELATO_RIG: ModelRig = {
     return foot > 0 ? [x > 0 ? 3 : 4, foot] : [0, 0];
   },
 };
+/** The penguin's limbs: flippers out from the shoulders down to its swim ring (which stays with
+ *  the body), and two flat feet. */
+const PINGUINO_RIG: ModelRig = {
+  bones: [{ name: 'armL', at: [0.3, 0.58, 0] }, { name: 'armR', at: [-0.3, 0.58, 0] }, { name: 'legL', at: [0.15, 0.09, 0.02] }, { name: 'legR', at: [-0.15, 0.09, 0.02] }],
+  weigh(x, y) {
+    const arm = ss(0.28, 0.34, Math.abs(x)) * ss(0.4, 0.45, y) * ss(0.68, 0.6, y); // above the swim ring (to 0.39 high)
+    if (arm > 0) return [x > 0 ? 1 : 2, arm];
+    const foot = ss(0.1, 0.05, y);
+    return foot > 0 ? [x > 0 ? 3 : 4, foot] : [0, 0];
+  },
+};
 /** The crocodile's limbs: arms out from the shoulders, legs under the belly, a tail behind. */
 const COCCODRILLO_RIG: ModelRig = {
   bones: [{ name: 'armL', at: [0.21, 0.5, 0] }, { name: 'armR', at: [-0.21, 0.5, 0] }, { name: 'legL', at: [0.09, 0.3, 0] }, { name: 'legR', at: [-0.09, 0.3, 0] }, { name: 'tail', at: [0, 0.32, -0.18] }],
@@ -397,6 +387,7 @@ function vivid(src: THREE.Texture, sat: number, val: number): THREE.Texture {
 }
 /** The crocodile of the key art: green, upright, sunglasses and a straw hat. Always green. */
 const coccodrillo = (): CharView => modelChar('coccodrillo', coccodrilloData, 1.126, 1.6, t => vivid(t, 1.3, 1.08), COCCODRILLO_RIG);
+const pinguino = (): CharView => modelChar('pinguino', pinguinoData, 1.075, 1.35, t => vivid(t, 1.2, 1.05), PINGUINO_RIG);
 
 const BUILD: Record<CharKind, (seat: number) => CharView> = { gelato, granchio, coccodrillo, pinguino, cocco, paperella, polpo };
 /** One of every character for a seat; the seat shows the one its player picked. */

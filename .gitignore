@@ -175,3 +175,6 @@ $RECYCLE.BIN/
 /test-results/
 dist-single/
 /playwright-report/
+
+# Hunyuan originals: too big for git, only their reduced copies are kept
+assets/models/*-src.glb

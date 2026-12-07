@@ -64,6 +64,8 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Onde in stile giocattolo dai riferimenti Gemini (design/riferimento-onde-*.jpeg): gelatina turchese lucida a ricciolo, schiuma a bolle, gocce; ondeggiano come gelatina *(you said: "sì tieni la grafica")*
 - [x] Onde: schianto (in aria premi di nuovo: piombi giù, l'anello di sabbia spinge via e frastorna chi è vicino) *(you said: "vai con l'atterraggio pesante" · "vai")*
 - [x] Il Lungomare al posto del menu: scenografia di Gemini (design/riferimento-lungomare.png) vista di lato, i giocatori (senza bot) camminano sulla passerella ed entrano nelle cabine; si parte quando tutti sono nella stessa; chiosco Opzioni, barca per la Foresta (presto), coppe vinte sotto le porte *(you said: "la amo così, rendimela giocabile" · "mi piace tutto")*
+- [x] Caratteri: Fredoka per tutto, Luckiest Guy per titoli e messaggi grandi; targhe delle cabine con icone dipinte (ritagliate da una seconda immagine Gemini) e nome grande quando ti avvicini *(you said: "Fredoka, e Luckiest Guy per i titoli" · "sì tieni tutto")*
+- [x] Pinguino: modello Hunyuan col salvagente, con ali e piedi animati *(you said: "sì tieni tutto")*
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
