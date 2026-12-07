@@ -1,3 +1,4 @@
 origin: generated in code (three.js primitives and canvas textures); vendor/three.js r158 MIT
 models/gelato-hd.glb: generated with Hunyuan 3D (Tencent) by the owner from Gemini concept art; reduced with gltf-transform (18k triangles, 1024 webp textures). Check both services' terms before any commercial use.
 models/coccodrillo-hd.glb: generated with Hunyuan 3D (Tencent) by the owner from Gemini concept art; reduced with gltf-transform (18k triangles, 1024 webp textures). Check both services' terms before any commercial use.
+design/riferimento-onde-1.jpeg, design/riferimento-onde-2.jpeg: reference images for the Onde waves, generated with Gemini by the owner; not shipped in the game (the waves are built in code from them). Check the service's terms before any commercial use.

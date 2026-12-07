@@ -61,6 +61,7 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Arti animati per i personaggi a forme (granchio, pinguino, paperella, polpo, cocco): passi, chele, ali, tentacoli e gesti per spinta, vittoria, stordimento, secchiello, scavo *(you said: "molto meglio, bravissimo")*
 - [x] Arti per i modelli Hunyuan (gelato: braccine e piedini; coccodrillo: braccia, gambe e coda) con uno scheletro fatto nel codice dalla sagoma del modello *(you said: "va bene cosi grazie mille")*
 - [x] Quarto minigioco: Onde (tasto azione = salto; basse si saltano, alte si scansano dalla striscia blu, atterrare sugli altri li schiaccia; 3 palline, l'ultimo sull'isola vince); le onde salgono sulla riva seguendo il bordo *(you said: "onde mi piace tantissimo")*
+- [x] Onde in stile giocattolo dai riferimenti Gemini (design/riferimento-onde-*.jpeg): gelatina turchese lucida a ricciolo, schiuma a bolle, gocce; ondeggiano come gelatina *(you said: "sì tieni la grafica")*
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*

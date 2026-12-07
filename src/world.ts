@@ -332,54 +332,130 @@ function syncCastles(st: State): void {
   });
 }
 
-// ---- Onde: walls of turquoise water with a white curl of foam; a high wave's strip is
-// marked on the sand ahead of it
-const waveWater = std(0x27c3cf, 0.3, { transparent: true, opacity: 0.92 }), foamMat = std(0xffffff, 0.6);
+// ---- Onde: glossy toy waves after the Gemini references (design/riferimento-onde-*.jpeg): a
+// curl of turquoise jelly, darker at the foot and pale at the crest, a rim of puffy foam
+// blobs, drops flying off the lip, a line of foam at the foot. A high wave's strip is marked
+// on the sand ahead of it.
 /** Every point of a wave sits on what is under it: sea level out at sea, the sand on the island,
  *  and up the island's rounded rim in between, so a wave climbs the shore a stretch at a time. */
+const waveTime = { value: 0 };
 function hugGround(m: THREE.Material): void {
   m.onBeforeCompile = sh => {
-    sh.uniforms.uRim = { value: tune.arenaRadius }; sh.uniforms.uLift = { value: -SEA_Y };
-    sh.vertexShader = 'uniform float uRim;\nuniform float uLift;\n' + sh.vertexShader.replace('#include <project_vertex>', `
-      vec4 wp = modelMatrix * vec4(transformed, 1.0);
+    sh.uniforms.uRim = { value: tune.arenaRadius }; sh.uniforms.uLift = { value: -SEA_Y }; sh.uniforms.uTime = waveTime;
+    sh.vertexShader = 'uniform float uRim;\nuniform float uLift;\nuniform float uTime;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+      vec4 lp = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        lp = instanceMatrix * lp;
+      #endif
+      vec4 wp = modelMatrix * lp;
+      // jelly: the higher a point, the more it sways; ripples run along the crest. The phase comes
+      // from where the point is in the world, so the foam on the crest moves with the water under it
+      float up = max(0.0, wp.y - ${SEA_Y.toFixed(2)});
+      float ph = wp.x * 0.9 + wp.z * 0.7 + uTime * 3.2;
+      wp.y += up * 0.11 * sin(ph);
+      wp.xz += up * 0.07 * vec2(sin(ph * 1.3 + 1.7), cos(ph * 1.1 + uTime * 1.5));
       wp.y += uLift * smoothstep(uRim + 0.9, uRim - 0.5, length(wp.xz));
       vec4 mvPosition = viewMatrix * wp;
       gl_Position = projectionMatrix * mvPosition;`);
   };
 }
+/** The wave's side profile, one unit high, travelling to +x: a sloping back, a crest that curls
+ *  forward over a hollow, and a foot that spreads ahead like a puddle. */
+function waveProfile(): THREE.Shape {
+  const sh = new THREE.Shape();
+  sh.moveTo(-1.25, 0);
+  sh.bezierCurveTo(-0.95, 0.02, -0.75, 0.45, -0.45, 0.82);   // the back, rising
+  sh.bezierCurveTo(-0.25, 1.04, 0.2, 1.08, 0.42, 0.9);       // over the crest
+  sh.bezierCurveTo(0.55, 0.8, 0.52, 0.62, 0.38, 0.6);        // the lip curling down
+  sh.bezierCurveTo(0.22, 0.6, 0.12, 0.5, 0.12, 0.36);        // into the hollow
+  sh.bezierCurveTo(0.12, 0.2, 0.3, 0.1, 0.62, 0.05);         // down the face
+  sh.bezierCurveTo(0.8, 0.03, 0.85, 0, 0.7, 0);              // the foot's rounded front
+  sh.lineTo(-1.25, 0);
+  return sh;
+}
+/** The curl drawn along the wave's width (z, one unit), coloured from the deep foot to the pale crest. */
+function waveGeometry(): THREE.BufferGeometry {
+  const g = new THREE.ExtrudeGeometry(waveProfile(), { depth: 1, steps: 64, curveSegments: 14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3 });
+  g.translate(0, 0, -0.5);
+  const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+  const deep = new THREE.Color(0x169fc0), pale = new THREE.Color(0x8ff0e6), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), x = pos.getX(i);
+    // ripples down the face: a few soft vertical bands, like the reference's grooves
+    const band = 0.06 * Math.sin(x * 14);
+    c.copy(deep).lerp(pale, Math.min(1, Math.max(0, y * 0.95 + band)));
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // the two ends round off and sink, like the reference's, instead of a cut-off block
+  for (let i = 0; i < pos.count; i++) {
+    const e = Math.abs(pos.getZ(i)), k = 0.15 + 0.85 * Math.sqrt(Math.max(0, Math.min(1, (0.5 - e) / 0.12)));
+    pos.setX(i, pos.getX(i) * (0.6 + 0.4 * k)); pos.setY(i, pos.getY(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const waveGeo = waveGeometry();
+const waveWater = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.95 });
+const foamMat = std(0xffffff, 0.3, { emissive: 0x6a7a80 }); // a glow of its own keeps it white under the warm sand light
 hugGround(waveWater); hugGround(foamMat);
+const blobGeo = new THREE.SphereGeometry(1, 12, 9), dropGeo2 = new THREE.SphereGeometry(1, 10, 8);
 const warnMat = new THREE.MeshBasicMaterial({ color: 0x3a8cff, transparent: true, opacity: 0.3, depthWrite: false });
-interface WaveView { g: THREE.Group; body: THREE.Mesh; foam: THREE.Mesh; warn: THREE.Mesh }
+const BLOBS = 110, DROPS = 10;
+interface WaveView { g: THREE.Group; body: THREE.Mesh; rim: THREE.Mesh; blobs: THREE.InstancedMesh; drops: THREE.InstancedMesh; foot: THREE.Mesh; warn: THREE.Mesh }
 function makeWave(): WaveView {
   const g = new THREE.Group(); g.visible = false; scene3.add(g);
-  // a dome of water lying across the wave's path (the group's z), a roll of foam on its crest
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24, 64, false, Math.PI / 2, Math.PI), waveWater); // many rings along it, so it can bend over the rim
-  body.rotation.x = Math.PI / 2; g.add(body);
-  const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1, 10, 64), foamMat); foam.rotation.x = Math.PI / 2; g.add(foam);
+  const body = new THREE.Mesh(waveGeo, waveWater); body.frustumCulled = false; g.add(body);
+  const blobs = new THREE.InstancedMesh(blobGeo, foamMat, BLOBS); blobs.frustumCulled = false; g.add(blobs);
+  const drops = new THREE.InstancedMesh(dropGeo2, foamMat, DROPS); drops.frustumCulled = false; g.add(drops);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 64), foamMat); foot.rotation.x = Math.PI / 2; foot.frustumCulled = false; g.add(foot);
+  // the crest's rolled foam: a fat tube that thins to nothing at the two ends
+  const rimGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 64); rimGeo.rotateX(Math.PI / 2);
+  { const p = rimGeo.attributes.position; for (let i = 0; i < p.count; i++) { const e = Math.abs(p.getZ(i)), k = Math.sqrt(Math.max(0, Math.min(1, (0.5 - e) / 0.1))); p.setX(i, p.getX(i) * k); p.setY(i, p.getY(i) * k); } rimGeo.computeVertexNormals(); }
+  const rim = new THREE.Mesh(rimGeo, foamMat); rim.frustumCulled = false; g.add(rim);
   const warn = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), warnMat); warn.rotation.x = -Math.PI / 2; warn.renderOrder = 1; scene3.add(warn); warn.visible = false;
-  return { g, body, foam, warn };
+  return { g, body, rim, blobs, drops, foot, warn };
 }
 const waveViews = Array.from({ length: 6 }, makeWave);
+const bm = new THREE.Matrix4(), bq = new THREE.Quaternion(), bp = new THREE.Vector3(), bs = new THREE.Vector3();
+/** A steady pseudo-random 0..1 for blob k: the foam keeps its lumps from frame to frame. */
+const lump = (k: number): number => { const v = Math.sin(k * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 function syncWaves(st: State): void {
-  const R = tune.arenaRadius, on = st.mode === 'onde';
+  const R = tune.arenaRadius, on = st.mode === 'onde', t = st.t;
+  waveTime.value = t;
   waveViews.forEach((v, k) => {
     const w = on ? st.waves[k] : undefined;
     v.g.visible = !!w; v.warn.visible = !!w && w.kind === 'high' && w.s < R;
     if (!w) return;
     const c = Math.cos(w.ang), s = Math.sin(w.ang), high = w.kind === 'high';
-    const len = high ? w.half * 2 : R * 2 + 6, h = high ? 1.6 : 0.55;
-    // across the path, centred on the strip; it climbs from the sea onto the sand
-    const cx = c * w.s - s * w.off, cz = s * w.s + c * w.off;
-    v.g.position.set(cx, SEA_Y, cz); // the shader lifts each point onto the sand under it
-    v.body.frustumCulled = v.foam.frustumCulled = false; v.g.rotation.y = -w.ang;
-    v.body.scale.set(h * 1.1, len, h); v.body.position.set(-h * 0.3, 0, 0);
-    v.foam.scale.set(high ? 0.9 : 0.4, len * 1.01, high ? 0.9 : 0.4); v.foam.position.set(0.15 * h, h * 0.95, 0);
+    const len = high ? w.half * 2 : R * 2 + 6, h = high ? 1.7 : 0.8, wx = high ? 1.15 : 1.1;
+    // across the path, centred on the strip; the curl's lip sits on the wave's front
+    v.g.position.set(c * w.s - s * w.off, SEA_Y, s * w.s + c * w.off); v.g.rotation.y = -w.ang; // the shader lifts each point onto the sand under it
+    v.body.scale.set(h * wx, h, len); v.body.position.set(-0.45 * h * wx, 0, 0);
+    v.rim.scale.set(0.17 * h, 0.14 * h, len * 0.97); v.rim.position.set(-0.08 * h * wx, 1.02 * h, 0);
+    // big puffy lumps on the rolled foam, spaced out, a little wobble; smaller near the ends
+    const n = Math.min(BLOBS, Math.ceil(len / (0.5 * h)));
+    for (let i = 0; i < n; i++) {
+      const z = (i + 0.5) / n - 0.5, end = Math.sqrt(Math.max(0, Math.min(1, (0.5 - Math.abs(z)) / 0.1)));
+      const r = (0.13 + 0.09 * lump(i)) * h * end;
+      const x = (-0.12 + 0.2 * lump(i + 7)) * h * wx, y = (1.0 + 0.06 * lump(i + 3)) * h * (0.4 + 0.6 * end) + Math.sin(t * 4 + i) * 0.015 * h;
+      bm.compose(bp.set(x, y, z * len * 0.95), bq.identity(), bs.set(r * 1.15, r, r * 1.1)); v.blobs.setMatrixAt(i, bm);
+    }
+    v.blobs.count = n; v.blobs.instanceMatrix.needsUpdate = true;
+    // drops thrown off the lip, falling ahead and coming round again
+    const nd = high ? DROPS : 4;
+    for (let i = 0; i < nd; i++) {
+      const ph = (t * 1.6 + lump(i + 50)) % 1, z = (lump(i + 80) - 0.5) * len * 0.8, r = (0.05 + 0.03 * lump(i + 20)) * h;
+      bm.compose(bp.set((0.1 + ph * 0.5) * h * wx, (0.95 + ph * 0.25 - ph * ph * 0.9) * h, z), bq.identity(), bs.set(r, r * 1.3, r)); v.drops.setMatrixAt(i, bm);
+    }
+    v.drops.count = nd; v.drops.instanceMatrix.needsUpdate = true;
+    v.foot.scale.set(0.05 * h, len * 0.92, 0.05 * h); v.foot.position.set(0.15 * h * wx, 0.05 * h, 0);
     if (v.warn.visible) { // the strip it will sweep, from its front to the far shore, pulsing
       const from = Math.max(w.s, -R), to = R + 1, mid = (from + to) / 2;
       v.warn.position.set(c * mid - s * w.off, 0.03, s * mid + c * w.off);
       v.warn.rotation.set(-Math.PI / 2, 0, -w.ang); // the plane's x runs along the path
       v.warn.scale.set(to - from, w.half * 2, 1);
-      warnMat.opacity = 0.18 + 0.12 * Math.abs(Math.sin(st.t * 6));
+      warnMat.opacity = 0.18 + 0.12 * Math.abs(Math.sin(t * 6));
     }
   });
 }
