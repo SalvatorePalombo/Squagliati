@@ -73,7 +73,7 @@ test('the options menu changes the rounds to win and keeps it after a reload', a
   expect(await page.evaluate(() => localStorage.getItem('squagliati.settings'))).toContain('"wins":4');
 });
 
-test('under the hosted page\'s strict security policy, the Hunyuan models (gelato, crocodile) still load', async ({ page }) => {
+test('under the hosted page\'s strict security policy, the Hunyuan models (gelato, crocodile) and the fonts still load', async ({ page }) => {
   // The hosted page blocks fetch, data: URLs included: a model that is downloaded never shows.
   const { writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -88,4 +88,6 @@ test('under the hosted page\'s strict security policy, the Hunyuan models (gelat
   await page.evaluate(() => window.game!.step(1));
   await page.waitForTimeout(2000);
   expect(errors.filter(e => !e.includes('GL Driver'))).toEqual([]);
+  // the lettering too: both fonts come from bytes inside the game, never from a URL
+  expect(await page.evaluate(() => document.fonts.check('20px Fredoka') && document.fonts.check('20px "Luckiest Guy"'))).toBe(true);
 });

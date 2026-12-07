@@ -4,7 +4,11 @@
 /** Logical height is fixed; the logical width follows the window, so the game fills any screen. */
 export const H = 720;
 export let W = 1280;
-export const FONT = '"Trebuchet MS", "Verdana", sans-serif';
+/** Fredoka for everything (src/fonts.ts loads it); the system font only until it is ready. */
+export const FONT = '"Fredoka", "Trebuchet MS", "Verdana", sans-serif';
+/** Luckiest Guy for titles and big messages: any text drawn from this size up. */
+export const TITLE_FONT = '"Luckiest Guy", "Fredoka", "Trebuchet MS", sans-serif';
+export const TITLE_SIZE = 34;
 
 export const wrap = document.getElementById('wrap') as HTMLDivElement;
 export const world = document.getElementById('world') as HTMLCanvasElement;
@@ -32,7 +36,7 @@ export function toggleFullscreen(): void {
 }
 
 export function text(s: string, x: number, y: number, size: number, c: string, align: CanvasTextAlign = 'center', outline: string | null = null): void {
-  ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.font = size >= TITLE_SIZE ? `${size}px ${TITLE_FONT}` : `600 ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
   if (outline) { ctx.lineWidth = Math.max(3, size / 7); ctx.strokeStyle = outline; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
   ctx.fillStyle = c; ctx.fillText(s, x, y);
 }

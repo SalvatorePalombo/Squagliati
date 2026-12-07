@@ -3,10 +3,11 @@
 // game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
 import { CONFIG, tune } from './config';
 import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
 import { H, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
-import { backdropScale, backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
+import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
 import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
@@ -439,13 +440,9 @@ const scenes: Record<string, Scene> = {
     draw() {
       const st = sim.state;
       render3d(st); ctx.clearRect(0, 0, W, H);
-      const hs = humans(), inside = headcount(hs.map(p => p.inside)), k = backdropScale();
+      const hs = humans(), inside = headcount(hs.map(p => p.inside));
       for (const d of ISOLA_DOORS) {
-        // its name on the hut's plaque; the boat's on a sign over the jetty
-        const [px, py] = backdropToScreen(d.plaque[0], d.plaque[1]);
-        if (d.kind === 'barca' || d.kind === 'opzioni') rrect(px - 62 * k / 1.1, py - 15, 124 * k / 1.1, 30, 10, 'rgba(90,52,24,.88)', d.color);
-        text(d.label, px, py, Math.max(12, Math.min(22, (d.kind === 'sfida' ? 20 : 15) * k)), d.kind === 'barca' || d.kind === 'opzioni' ? '#fff7e8' : '#5a3418');
-        if (d.kind === 'barca') text('presto!', px, py + 26, 14, '#ffd23f', 'center', 'rgba(40,20,10,.85)');
+        // (each hut's icon is painted on its plaque in the backdrop: the names show when someone comes near)
         // who is inside: their tags on the door; the cups won here under it
         const [dx, dy] = backdropToScreen(d.col, d.foot - 45);
         hs.filter(p => p.inside === d.id).forEach((p, i, a) => {
@@ -458,6 +455,13 @@ const scenes: Record<string, Scene> = {
         if (c > 0) { cup2d(fx2 - 10, fy + 8, 8); text(`${c}`, fx2 + 2, fy + 8, 15, '#ffd23f', 'left', 'rgba(40,20,10,.85)'); }
       }
       drawLabels();
+      // a door someone stands at: its name big over the hut, and what one does there
+      const near = new Set(hs.filter(p => !p.inside).map(p => doorAt(ISOLA_DOORS, p.x)).filter((d): d is Door => !!d));
+      for (const d of near) {
+        const [sx, sy] = backdropToScreen(d.col, d.kind === 'sfida' ? 215 : d.kind === 'barca' ? 330 : 250);
+        text(d.label.toUpperCase(), sx, sy, 38, d.color, 'center', '#3a1d08');
+        text(d.blurb, sx, sy + 34, 20, '#fff7e8', 'center', 'rgba(40,20,10,.9)');
+      }
       // a hint over whoever stands at a door
       for (const p of hs) {
         if (p.inside) continue;
@@ -467,7 +471,7 @@ const scenes: Record<string, Scene> = {
         text(TOUCH ? 'tocca per entrare' : `${p.ctrl === 'k1' ? 'Invio' : p.ctrl === 'k0' ? 'Spazio' : 'A'}: entra`, sx, sy + 22, 15, '#fff7e8', 'center', 'rgba(40,20,10,.85)');
       }
       rrect(W / 2 - 280, 12, 560, 66, 18, 'rgba(48,24,12,.78)', '#ffd23f');
-      text('Il Lungomare', W / 2, 36, 28, '#ffd23f');
+      text('Il Lungomare', W / 2, 38, 34, '#ffd23f');
       text(hs.length > 1 ? 'Entrate tutti nella stessa cabina per scegliere il gioco' : 'Entra in una cabina per scegliere il gioco', W / 2, 62, 17, '#fff7e8');
       const d = ISOLA_DOORS.find(q => q.id === hubDoor);
       if (d && hubT > 0) {
@@ -581,6 +585,7 @@ install({
 addEventListener('pointerup', () => startAudio());
 
 loadSettings(); setVolume(sim.settings.volume);
+void loadFonts().then(() => { if (scene) drawFrame(); });
 const onResize = (): void => { fit(sizeRenderer); if (scene) drawFrame(); };
 addEventListener('resize', onResize); onResize();
 sim.reset(seedFrom(CONFIG.seed));

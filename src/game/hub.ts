@@ -1,5 +1,5 @@
 // The Lungomare: the hub the players walk along to choose what to play, seen from the side. The
-// scenery is a painted backdrop (design/riferimento-lungomare.png, made with Gemini); the
+// scenery is a painted backdrop (design/lungomare-composto.png, made with Gemini); the
 // characters walk on the strip of boardwalk in front of its huts. Each minigame has a hut: walk to
 // its door and press the action to go in, press again to come out. When every person is inside
 // the same hut, a short countdown starts it. No browser here, so Vitest checks the rules in Node.
@@ -29,8 +29,8 @@ export interface Door {
   kind: DoorKind;
   /** The minigame a 'game' door plays. */
   game?: Mode;
-  /** Its name, written on the hut's plaque. */
-  label: string;
+  /** Its name, shown big over the hut when someone stands at its door, and what one does there. */
+  label: string; blurb: string;
   /** Where it stands, in backdrop pixels: the door's middle and its foot; the plaque's middle. */
   col: number; foot: number; plaque: [number, number];
   /** Its colour (CSS), for its name and its counter. */
@@ -40,13 +40,13 @@ export interface Door {
 /** The island's Lungomare: the options kiosk at the left, the four huts with the challenge in the
  *  middle, the jetty with the boat to the Foresta at the right. */
 export const ISOLA_DOORS: Door[] = [
-  { id: 'opzioni', kind: 'opzioni', label: 'Opzioni', col: 150, foot: 470, plaque: [158, 320], color: '#e9b77a' },
-  { id: 'ombra', kind: 'game', game: 'ombra', label: 'Ombra contesa', col: 372, foot: 466, plaque: [371, 337], color: '#ff9a52' },
-  { id: 'palloncino', kind: 'game', game: 'palloncino', label: 'Palloncino', col: 541, foot: 466, plaque: [540, 336], color: '#ff8fb0' },
-  { id: 'sfida', kind: 'sfida', label: "Sfida dell'Isola", col: 746, foot: 468, plaque: [748, 296], color: '#ffd23f' },
-  { id: 'castelli', kind: 'game', game: 'castelli', label: 'Castelli', col: 951, foot: 466, plaque: [952, 336], color: '#7ee0b8' },
-  { id: 'onde', kind: 'game', game: 'onde', label: 'Onde', col: 1131, foot: 466, plaque: [1132, 336], color: '#7cc8ff' },
-  { id: 'barca', kind: 'barca', label: 'Foresta', col: 1330, foot: 470, plaque: [1330, 395], color: '#c8935a' },
+  { id: 'opzioni', kind: 'opzioni', label: 'Opzioni', blurb: 'Round, bot e volume', col: 150, foot: 470, plaque: [158, 320], color: '#e9b77a' },
+  { id: 'ombra', kind: 'game', game: 'ombra', label: 'Ombra contesa', blurb: 'Resta all\'ombra!', col: 372, foot: 466, plaque: [371, 337], color: '#ff9a52' },
+  { id: 'palloncino', kind: 'game', game: 'palloncino', label: 'Palloncino', blurb: 'Passalo prima che scoppi!', col: 541, foot: 466, plaque: [540, 336], color: '#ff8fb0' },
+  { id: 'sfida', kind: 'sfida', label: "Sfida dell'Isola", blurb: 'Tutti e quattro i giochi', col: 746, foot: 468, plaque: [748, 296], color: '#ffd23f' },
+  { id: 'castelli', kind: 'game', game: 'castelli', label: 'Castelli di sabbia', blurb: 'A squadre: costruisci e ruba!', col: 951, foot: 466, plaque: [952, 336], color: '#7ee0b8' },
+  { id: 'onde', kind: 'game', game: 'onde', label: 'Onde', blurb: 'Salta le onde!', col: 1131, foot: 466, plaque: [1132, 336], color: '#7cc8ff' },
+  { id: 'barca', kind: 'barca', label: 'Foresta', blurb: 'Arriva presto!', col: 1270, foot: 470, plaque: [1338, 392], color: '#c8935a' },
 ];
 
 /** How close (world units, across) one must stand to a door to go in. */
