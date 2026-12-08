@@ -198,7 +198,7 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
   }
 }
 let pauseSel = 0;
-const PAUSE_ITEMS = ['Riprendi', 'Torna al pontile', 'Esci al titolo'];
+const PAUSE_ITEMS = ['Riprendi', 'Torna al Lungomare', 'Esci al titolo'];
 const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 140, y: H / 2 + 10 + i * 68, w: 280, h: 56 });
 function toTitle(): void { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
 
@@ -541,7 +541,7 @@ const scenes: Record<string, Scene> = {
       ctx.fillStyle = 'rgba(30,15,5,.35)'; ctx.fillRect(0, 0, W, H);
       const w = st.players[st.winner];
       text(st.gained, W / 2, H / 2 - 40, 52, w ? PCSS[w.i] : '#fff', 'center', 'rgba(60,25,10,.9)');
-      text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al pontile`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
+      text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al Lungomare`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
     },
   },
 };

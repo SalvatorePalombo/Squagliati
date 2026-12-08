@@ -27,7 +27,7 @@ test('boots to the title screen with no errors @boot', async ({ page }) => {
 
 type P = { x: number; z: number; hp: number; wins: number };
 test('G1 joins, the match starts, G1 moves, and the same seed repeats it exactly', async ({ page }) => {
-  async function run(): Promise<{ picking: string; scene: string; moved: number; players: P[] }> { // seats, then the Pontile, then a match
+  async function run(): Promise<{ picking: string; scene: string; moved: number; players: P[] }> { // seats, then the Lungomare, then a match
     await open(page, 'manual=1&render=cheap&seed=7');
     return page.evaluate(() => {
       const g = window.game!;
