@@ -180,11 +180,13 @@ function drawTouch(): void {
 
 // ---- On-screen buttons: pause and full screen ----------------------------------------------------
 const BTN_R = 28;
+const fsBeside = (): boolean => scene === 'play' || scene === 'pause' || scene === 'hub';
 const fsButton = {
-  get x() { return scene === 'title' ? W - 250 : W - 112; },
-  get y() { return scene === 'title' ? 220 : 122; },
+  // beside the pause button in a match and on the Lungomare; top-right corner everywhere else
+  get x() { return fsBeside() ? W - 112 : W - 44; },
+  get y() { return fsBeside() ? 122 : 44; },
   r: BTN_R,
-  enabled: () => scene === 'title' || scene === 'play' || scene === 'pause' || scene === 'hub',
+  enabled: () => scene !== 'showcase' && scene !== 'figures',
   act: () => { toggleFullscreen(); sfx('menu'); },
 };
 const pauseButton = {
@@ -344,7 +346,6 @@ const scenes: Record<string, Scene> = {
       { const [lx, ly] = pixelToScreen(SIGN_PX.col, SIGN_PX.row, W, H), room = SIGN_PX.w * pixelScale(H) * 0.92;
         ctx.font = `100px ${TITLE_FONT}`; const size = Math.min(72, Math.floor(100 * room / ctx.measureText(TITLE).width));
         text(TITLE, lx, ly + size * 0.06, size, '#e0507a', 'center', '#3a1d55'); }
-      drawRoundButton(fsButton, 'full');
       const ob = optButton();
       rrect(ob.x, ob.y, ob.w, ob.h, 12, 'rgba(48,24,12,.78)', '#ffd23f');
       text('Opzioni', ob.x + ob.w / 2, ob.y + ob.h / 2, 22, '#ffe9a8');
@@ -532,7 +533,7 @@ const scenes: Record<string, Scene> = {
         bigMsg(`${Math.ceil(hubT)}`, d.color, what);
       }
       if (hubMsgT > 0) bigMsg(hubMsg, '#ffe9a8');
-      drawTouch(); drawRoundButton(fsButton, 'full');
+      drawTouch();
       text('Esc: torna al titolo', W - 20, H - 20, 16, '#fff7e8', 'right', 'rgba(40,20,10,.8)');
     },
   },
@@ -545,7 +546,7 @@ const scenes: Record<string, Scene> = {
       const st = sim.state;
       render3d(st); ctx.clearRect(0, 0, W, H);
       drawCastleLabels(); drawLabels(); drawHud(); drawTouch();
-      if (scene === 'play') { drawRoundButton(pauseButton, 'pause'); drawRoundButton(fsButton, 'full'); }
+      if (scene === 'play') drawRoundButton(pauseButton, 'pause');
       if (st.phase === 'intro') {
         const sub = st.mode === 'onde' ? 'Basse: saltale · Alte: scansale dalla striscia blu · In aria premi di nuovo: schianto!'
           : st.mode === 'castelli' ? teamsLine()
@@ -580,7 +581,6 @@ const scenes: Record<string, Scene> = {
         rrect(b.x, b.y, b.w, b.h, 14, sel ? '#ffd23f' : 'rgba(48,24,12,.85)', '#ffd23f');
         text(label, W / 2, b.y + b.h / 2, 24, sel ? '#2b1a12' : '#ffe9a8');
       });
-      drawRoundButton(fsButton, 'full');
     },
   },
   results: {
@@ -602,6 +602,7 @@ const scenes: Record<string, Scene> = {
 /** Portrait phones get a nudge to turn: the beach and the HUD are made for a wide screen. */
 function drawFrame(): void {
   scenes[scene].draw();
+  if (fsButton.enabled()) drawRoundButton(fsButton, 'full'); // full screen, on every screen
   if (W < 760) {
     ctx.fillStyle = 'rgba(30,15,5,.72)'; ctx.fillRect(0, H / 2 - 70, W, 140);
     text('Gira il telefono', W / 2, H / 2 - 18, 40, '#ffe9a8');
