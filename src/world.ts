@@ -8,6 +8,8 @@ import { PCOL, PDARK, TCOL } from './game/palette';
 import { BACKDROP, PX } from './game/hub';
 import lungomareUrl from './models/lungomare';
 import { buildCast, type Act, type CharView } from './cast';
+import { STAGE, STUDIO, buildStudio, makeStudioCamera } from './studio';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MAX_DRIPS } from './game/sim';
 import type { CharKind, FxName, Player, State } from './game/types';
 
@@ -26,9 +28,11 @@ export function sizeRenderer(cw: number, ch: number): void {
   camera.aspect = aspect;
   camera.fov = Math.max(40, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half16) / aspect)));
   camera.updateProjectionMatrix();
+  studioCam.aspect = aspect; studioCam.fov = camera.fov * 46 / 40; studioCam.updateProjectionMatrix(); // a touch wider than the island's
 }
 
 const scene3 = new THREE.Scene();
+const studioCam = makeStudioCamera();
 scene3.fog = new THREE.Fog(SEA, 34, 70);
 const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 200);
 const CAM = new THREE.Vector3(0, 15.2, 15.4);
@@ -171,6 +175,28 @@ export function backdropToScreen(col: number, row: number): [number, number] {
 /** World units on screen per backdrop pixel, so the names on the plaques can be sized to them. */
 export const backdropScale = (): number => H / (2 * hubView.halfH) * PX;
 let hubOn = false;
+// ---- The Gorgo's studio (src/studio.ts): its own set and camera, on its own layer, like the hub
+const studioSet = buildStudio(); scene3.add(studioSet);
+// a room for the studio's gold and gloss to reflect (only while the studio shows)
+const studioEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+let studioOn = false;
+/** How high the ground is under the characters: the stage's floor in the studio. */
+let groundY = 0;
+function syncStudio(st: State): void {
+  studioOn = st.phase === 'studio';
+  groundY = studioOn ? STAGE.y : 0;
+  renderer.setClearColor(studioOn ? 0x24123a : SEA);
+  scene3.environment = studioOn ? studioEnv : null;
+  if (!studioOn) return;
+  if (params.get('studio') === 'chroma') { // a check only: just the characters on green, to lay over a painted backdrop
+    renderer.setClearColor(0x00ff00);
+    studioSet.traverse(o => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) o.visible = false; });
+  }
+  for (const m of models) { m.g.traverse(o => o.layers.enable(STUDIO)); m.shadow.layers.enable(STUDIO); }
+  for (const b of bits) b.m.layers.enable(STUDIO);
+}
+/** The camera the frame is drawn with. */
+const activeCam = (): THREE.Camera => (studioOn ? studioCam : hubOn ? hubCam : camera);
 /** Where the hub camera should look: the people's middle, eased (main.ts sets it each frame). */
 export const hubFocus = { x: 0 };
 function syncHub(st: State): void {
@@ -610,7 +636,7 @@ function updateFx(st: State): void {
 
 const v3 = new THREE.Vector3();
 /** A world point on the overlay, in logical pixels. */
-export function toScreen(x: number, y: number, z: number): [number, number] { v3.set(x, y, z).project(hubOn ? hubCam : camera); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
+export function toScreen(x: number, y: number, z: number): [number, number] { v3.set(x, y + groundY, z).project(activeCam()); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
 
 function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.g.visible = !p.inside && (st.phase !== 'hub' || !!p.ctrl); // gone into a hut on the Lungomare; bots are not on it
@@ -623,7 +649,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   if (flown) { y = 1.6 + (st.phaseT - p.outAt) * 3.5; m.g.visible = y < 18; }
   const winning = st.phase === 'win' && (st.winners.includes(p.i) || st.winner === p.i);
   if (winning) y += Math.abs(Math.sin(t * 9)) * 0.7;
-  m.g.position.set(p.x, y, p.z);
+  m.g.position.set(p.x, y + groundY, p.z);
   m.g.scale.setScalar(st.phase === 'hub' ? tune.hubCharScale : 1); // a touch bigger next to the huts' doors
   m.g.rotation.y = Math.atan2(p.fx, p.fz);
   const sp = Math.hypot(p.vx, p.vz) / tune.moveSpeed;
@@ -653,7 +679,7 @@ function syncSeat(m: SeatView, p: Player, st: State, t: number): void {
   m.ringM.opacity = p.cool > 0 ? 0.3 : 0.9;
   m.puddle.visible = !p.alive && !flown && (p.char === 'gelato' || p.out === 'popped');
   m.shadow.visible = p.alive && p.sea <= 0 && !p.inside && (st.phase !== 'hub' || !!p.ctrl);
-  m.shadow.position.set(p.x, 0.028, p.z);
+  m.shadow.position.set(p.x, 0.028 + groundY, p.z);
   m.shadow.scale.setScalar(Math.max(0.4, 1 - p.lift * 0.5 - p.air * 0.35));
 }
 
@@ -694,6 +720,7 @@ export function render3d(st: State): void {
   syncCastles(st);
   syncWaves(st);
   syncHub(st);
+  syncStudio(st);
   updateFx(st);
-  renderer.render(scene3, hubOn ? hubCam : camera);
+  renderer.render(scene3, activeCam());
 }

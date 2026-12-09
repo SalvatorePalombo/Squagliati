@@ -98,7 +98,7 @@ export interface Balloon {
   tickT: number;
 }
 
-export type Phase = 'title' | 'lineup' | 'intro' | 'fight' | 'win' | 'board' | 'hub';
+export type Phase = 'title' | 'lineup' | 'studio' | 'intro' | 'fight' | 'win' | 'board' | 'hub';
 
 export interface State {
   t: number;

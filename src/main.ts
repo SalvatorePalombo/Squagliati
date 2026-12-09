@@ -9,6 +9,7 @@ import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touc
 import { H, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
 import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
 import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
+import { SIGN, STAGE } from './studio';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
@@ -223,11 +224,17 @@ function launch(d: Door): void {
 
 // ---- Scenes ----------------------------------------------------------------------------------
 type Scene = { update(dt: number): void; draw(): void };
-function poseLineup(xs: number[], t: number): void {
+/** The studio's mood: the screen's edges fall into a warm dark, as under stage lights. */
+function studioVignette(): void {
+  const g = ctx.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, W * 0.7);
+  g.addColorStop(0, 'rgba(30,8,45,0)'); g.addColorStop(1, 'rgba(30,8,45,.6)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function poseLineup(xs: number[], t: number, phase: 'lineup' | 'studio' = 'lineup'): void {
   const st = sim.state;
-  if (!st.players.length || st.players.length !== xs.length || st.phase !== 'lineup' || st.players.some((p, i) => p.char !== sim.chars[i])) {
+  if (!st.players.length || st.players.length !== xs.length || st.phase !== phase || st.players.some((p, i) => p.char !== sim.chars[i])) {
     st.players = xs.map((x, i) => Object.assign(sim.makePlayer(i), { x, z: 1.2, fx: 0, fz: 1, hp: tune.hpPerScoop * 3, hpMax: tune.hpPerScoop * 3 }));
-    st.phase = 'lineup';
+    st.phase = phase;
   }
   st.players.forEach((p, i) => { p.fx = Math.sin(Math.sin(t * 1.3 + i) * 0.5); p.fz = Math.cos(Math.sin(t * 1.3 + i) * 0.5); });
 }
@@ -318,10 +325,10 @@ const scenes: Record<string, Scene> = {
       if (joinT >= 0) { joinT -= dt; if (joinT < 0) { sim.pickBotChars(); ready.fill(false); scene = 'select'; } }
     },
     draw() {
-      poseLineup(SEAT_X, sim.state.t);
+      poseLineup(SEAT_X, sim.state.t, 'studio');
       render3d(sim.state); ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
-      text(TITLE, W / 2, 92, 96, '#ffe9a8', 'center', '#7a3b10');
+      studioVignette();
+      { const [lx, ly] = toScreen(SIGN.x, SIGN.y - STAGE.y, SIGN.z + 0.3); text(TITLE, lx, ly, 84, '#e0507a', 'center', '#3a1d55'); } // the logo on the sign
       text('Restate all\'ombra, passate il palloncino, costruite il castello, saltate le onde.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
       drawRoundButton(fsButton, 'full');
       const ob = optButton();
@@ -354,7 +361,7 @@ const scenes: Record<string, Scene> = {
       if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) enterHub();
     },
     draw() {
-      poseLineup(SEAT_X, sim.state.t);
+      poseLineup(SEAT_X, sim.state.t, 'studio');
       render3d(sim.state); ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
       text('Scegli il personaggio', W / 2, 100, 56, '#ffe9a8', 'center', '#7a3b10');
