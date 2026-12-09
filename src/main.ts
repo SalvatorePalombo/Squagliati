@@ -6,16 +6,19 @@ import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
-import { H, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { H, TITLE_FONT, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
 import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
 import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
-import { SIGN, STAGE } from './studio';
+import { SIGN_PX, pixelScale, pixelToScreen } from './studio';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
 import type { BotLevel, Ctrl, Games } from './game/types';
 
 const TITLE = 'SQUAGLIATELA!';
+/** The controls in one line, for the title's bottom strip. */
+const CONTROLS_LINE = 'G1: WASD e Spazio · G2: frecce e Invio · G3 e G4: gamepad, levetta e A · P pausa · M audio · F schermo intero · O opzioni';
+const CONTROLS_TOUCH = 'Levetta a sinistra, azione a destra · P pausa · F schermo intero';
 const CONTROLS = [
   'G1: WASD per muoversi, Spazio per l\'azione (spingi, lancia, scava, salta)',
   'G2: frecce per muoversi, Invio per l\'azione',
@@ -224,12 +227,6 @@ function launch(d: Door): void {
 
 // ---- Scenes ----------------------------------------------------------------------------------
 type Scene = { update(dt: number): void; draw(): void };
-/** The studio's mood: the screen's edges fall into a warm dark, as under stage lights. */
-function studioVignette(): void {
-  const g = ctx.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, W * 0.7);
-  g.addColorStop(0, 'rgba(30,8,45,0)'); g.addColorStop(1, 'rgba(30,8,45,.6)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-}
 function poseLineup(xs: number[], t: number, phase: 'lineup' | 'studio' = 'lineup'): void {
   const st = sim.state;
   if (!st.players.length || st.players.length !== xs.length || st.phase !== phase || st.players.some((p, i) => p.char !== sim.chars[i])) {
@@ -246,7 +243,7 @@ const selPadX = [0, 0];
 const CARD = { w: 140, h: 104 };
 function cardAt(i: number): { x: number; y: number; w: number; h: number } {
   const [sx, sy] = toScreen(SEAT_X[i], 0, 2.3);
-  return { x: sx - CARD.w / 2, y: sy + 4, w: CARD.w, h: CARD.h };
+  return { x: sx - CARD.w / 2, y: Math.min(sy + 4, H - 46 - CARD.h), w: CARD.w, h: CARD.h }; // always above the bottom strip
 }
 const readyBox = (i: number): { x: number; y: number; w: number; h: number } => { const c = cardAt(i); return { x: c.x + 14, y: c.y + 62, w: c.w - 28, h: 32 }; };
 function selectInput(i: number): { d: number; ok: boolean } {
@@ -327,25 +324,27 @@ const scenes: Record<string, Scene> = {
     draw() {
       poseLineup(SEAT_X, sim.state.t, 'studio');
       render3d(sim.state); ctx.clearRect(0, 0, W, H);
-      studioVignette();
-      { const [lx, ly] = toScreen(SIGN.x, SIGN.y - STAGE.y, SIGN.z + 0.3); text(TITLE, lx, ly, 84, '#e0507a', 'center', '#3a1d55'); } // the logo on the sign
-      text('Restate all\'ombra, passate il palloncino, costruite il castello, saltate le onde.', W / 2, 160, 26, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      // the logo on the studio's sign, as big as fits its face
+      { const [lx, ly] = pixelToScreen(SIGN_PX.col, SIGN_PX.row, W, H), room = SIGN_PX.w * pixelScale(H) * 0.92;
+        ctx.font = `100px ${TITLE_FONT}`; const size = Math.min(72, Math.floor(100 * room / ctx.measureText(TITLE).width));
+        text(TITLE, lx, ly + size * 0.06, size, '#e0507a', 'center', '#3a1d55'); }
       drawRoundButton(fsButton, 'full');
       const ob = optButton();
       rrect(ob.x, ob.y, ob.w, ob.h, 12, 'rgba(48,24,12,.78)', '#ffd23f');
       text('Opzioni', ob.x + ob.w / 2, ob.y + ob.h / 2, 22, '#ffe9a8');
-      text(summary(), W / 2, 200, 20, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+      text(summary(), ob.x + ob.w / 2, ob.y + ob.h + 20, 15, '#ffe9a8', 'center', 'rgba(40,15,50,.9)');
       [0, 1, 2, 3].forEach(i => {
         const [sx, sy] = toScreen(SEAT_X[i], 0, 2.3);
         const s = seats[i];
         const who = s ? (s === 't' ? `G${i + 1} · touch` : s[0] === 'k' ? `G${i + 1} · tastiera` : `G${i + 1} · gamepad`) : 'BOT';
-        rrect(sx - 64, sy + 2, 128, 34, 10, s ? PCSS[i] : 'rgba(48,24,12,.7)', PCSS[i]);
+        rrect(sx - 64, sy + 2, 128, 34, 10, s ? PCSS[i] : 'rgba(40,15,50,.75)', PCSS[i]);
         text(who, sx, sy + 19, 16, s ? '#2b1a12' : '#fff7e8');
       });
-      rrect(W / 2 - 330, H - 196, 660, 150, 16, 'rgba(48,24,12,.72)');
-      CONTROLS.forEach((c, i) => text(c, W / 2, H - 172 + i * 31, 19, '#fff7e8'));
+      // what to do, then the controls in one strip along the bottom, over the audience
       const msg = joinT >= 0 ? `Si parte tra ${Math.ceil(joinT)}… (altri possono ancora entrare)` : TOUCH ? 'Tocca lo schermo per entrare (telefono in orizzontale): i posti vuoti li prendono i bot' : 'Premi il tuo tasto di spinta per entrare: i posti vuoti li prendono i bot';
-      text(msg, W / 2, H - 22, 22, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+      text(msg, W / 2, H - 78, 22, '#ffe9a8', 'center', 'rgba(40,15,50,.9)');
+      rrect(-10, H - 50, W + 20, 60, 0, 'rgba(30,10,40,.72)');
+      text(TOUCH ? CONTROLS_TOUCH : CONTROLS_LINE, W / 2, H - 26, 15, '#fff7e8');
     },
   },
   select: {
@@ -363,9 +362,11 @@ const scenes: Record<string, Scene> = {
     draw() {
       poseLineup(SEAT_X, sim.state.t, 'studio');
       render3d(sim.state); ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = 'rgba(255,200,120,.18)'; ctx.fillRect(0, 0, W, H);
-      text('Scegli il personaggio', W / 2, 100, 56, '#ffe9a8', 'center', '#7a3b10');
-      text('I bot ne prendono uno a caso', W / 2, 152, 22, '#fff7e8', 'center', 'rgba(90,40,10,.9)');
+      // the heading on the studio's sign, sized to its face
+      { const [lx, ly] = pixelToScreen(SIGN_PX.col, SIGN_PX.row, W, H), room = SIGN_PX.w * pixelScale(H) * 0.9;
+        ctx.font = `100px ${TITLE_FONT}`; const size = Math.min(48, Math.floor(100 * room / ctx.measureText('Scegli il personaggio').width));
+        text('Scegli il personaggio', lx, ly - size * 0.35, size, '#e0507a', 'center', '#3a1d55');
+        text('I bot ne prendono uno a caso', lx, ly + size * 0.75, Math.max(13, Math.round(size * 0.42)), '#6a3a7a'); }
       for (let i = 0; i < 4; i++) {
         const c = cardAt(i), s = seats[i], mid = c.x + c.w / 2;
         rrect(c.x, c.y, c.w, c.h, 12, 'rgba(48,24,12,.82)', PCSS[i]);
@@ -377,7 +378,8 @@ const scenes: Record<string, Scene> = {
         rrect(rb.x, rb.y, rb.w, rb.h, 10, ready[i] ? PCSS[i] : 'rgba(255,255,255,.1)', PCSS[i]);
         text(ready[i] ? 'Pronto!' : 'Conferma', mid, rb.y + rb.h / 2, 16, ready[i] ? '#2b1a12' : '#fff7e8');
       }
-      text(TOUCH ? 'Tocca Conferma quando hai scelto' : 'Conferma con il tuo tasto di spinta · Esc per tornare indietro', W / 2, H - 40, 20, '#ffe9a8', 'center', 'rgba(90,40,10,.9)');
+      rrect(-10, H - 40, W + 20, 50, 0, 'rgba(30,10,40,.72)');
+      text(TOUCH ? 'Tocca Conferma quando hai scelto' : 'Conferma con il tuo tasto di spinta · Esc per tornare indietro', W / 2, H - 20, 17, '#ffe9a8');
     },
   },
   options: {

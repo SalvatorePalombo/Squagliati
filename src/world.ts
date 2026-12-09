@@ -8,8 +8,7 @@ import { PCOL, PDARK, TCOL } from './game/palette';
 import { BACKDROP, PX } from './game/hub';
 import lungomareUrl from './models/lungomare';
 import { buildCast, type Act, type CharView } from './cast';
-import { STAGE, STUDIO, buildStudio, makeStudioCamera } from './studio';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
 import { MAX_DRIPS } from './game/sim';
 import type { CharKind, FxName, Player, State } from './game/types';
 
@@ -28,7 +27,7 @@ export function sizeRenderer(cw: number, ch: number): void {
   camera.aspect = aspect;
   camera.fov = Math.max(40, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half16) / aspect)));
   camera.updateProjectionMatrix();
-  studioCam.aspect = aspect; studioCam.fov = camera.fov * 46 / 40; studioCam.updateProjectionMatrix(); // a touch wider than the island's
+  sizeStudioCamera(studioCam, aspect);
 }
 
 const scene3 = new THREE.Scene();
@@ -177,21 +176,13 @@ export const backdropScale = (): number => H / (2 * hubView.halfH) * PX;
 let hubOn = false;
 // ---- The Gorgo's studio (src/studio.ts): its own set and camera, on its own layer, like the hub
 const studioSet = buildStudio(); scene3.add(studioSet);
-// a room for the studio's gold and gloss to reflect (only while the studio shows)
-const studioEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 let studioOn = false;
-/** How high the ground is under the characters: the stage's floor in the studio. */
-let groundY = 0;
+/** How high the ground is under the characters (0 everywhere so far). */
+const groundY = 0;
 function syncStudio(st: State): void {
   studioOn = st.phase === 'studio';
-  groundY = studioOn ? STAGE.y : 0;
   renderer.setClearColor(studioOn ? 0x24123a : SEA);
-  scene3.environment = studioOn ? studioEnv : null;
   if (!studioOn) return;
-  if (params.get('studio') === 'chroma') { // a check only: just the characters on green, to lay over a painted backdrop
-    renderer.setClearColor(0x00ff00);
-    studioSet.traverse(o => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) o.visible = false; });
-  }
   for (const m of models) { m.g.traverse(o => o.layers.enable(STUDIO)); m.shadow.layers.enable(STUDIO); }
   for (const b of bits) b.m.layers.enable(STUDIO);
 }
