@@ -91,3 +91,19 @@ test('under the hosted page\'s strict security policy, the Hunyuan models (gelat
   // the lettering too: both fonts come from bytes inside the game, never from a URL
   expect(await page.evaluate(() => document.fonts.check('20px Fredoka') && document.fonts.check('20px "Luckiest Guy"'))).toBe(true);
 });
+
+test('the intro waits for a key, plays to the end on its own, and can be skipped', async ({ page }) => {
+  const errors = await open(page, 'manual=1&render=cheap&scene=intro');
+  const r = await page.evaluate(() => {
+    const g = window.game!;
+    g.step(30); const waiting = g.scene;
+    g.press('KeyA'); g.step(1);              // the first key starts the film
+    g.step(60 * 36); const ended = g.scene;  // ~35 s later it hands over to the title
+    return { waiting, ended };
+  });
+  expect(r).toEqual({ waiting: 'intro', ended: 'title' });
+  await page.goto(build('manual=1&render=cheap&scene=intro'));
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  expect(await page.evaluate(() => { const g = window.game!; g.press('KeyA'); g.step(1); g.step(120); g.press('Escape'); g.step(1); return g.scene; })).toBe('title');
+  expect(errors).toEqual([]);
+});

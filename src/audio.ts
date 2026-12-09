@@ -69,3 +69,44 @@ export function sfx(name: SfxName, i = 0): void {
     case 'throw': tone(300, 0.22, 'sine', 0.14, 500); noise(0.15, 'highpass', 1500, 2500, 0.1); break;
   }
 }
+
+// ---- The intro: its sounds and a little music-box tune ---------------------------------------
+/** A note at `at` seconds from now. */
+function note(freq: number, at: number, dur: number, type: OscillatorType, vol: number, dest?: AudioNode): void {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + at, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(dest ?? audio.out); o.start(t); o.stop(t + dur + 0.05);
+}
+const hz = (semi: number): number => 261.63 * 2 ** (semi / 12); // semitones from middle C
+/** The intro's sounds, by moment. */
+export function introSfx(name: 'twinkle' | 'hmm' | 'shake' | 'slurp' | 'thud' | 'applause' | 'wink' | 'fanfare' | 'whoosh'): void {
+  switch (name) {
+    case 'twinkle': [24, 28, 31, 36].forEach((s, k) => note(hz(s), k * 0.09, 0.5, 'sine', 0.08)); break;
+    case 'hmm': note(hz(-12), 0, 0.5, 'triangle', 0.12); note(hz(-14), 0.45, 0.7, 'triangle', 0.12); break;
+    case 'shake': for (let k = 0; k < 8; k++) noise(0.08, 'highpass', 5000, 7000, 0.18, k * 0.1); break;
+    case 'slurp': noise(1.3, 'bandpass', 300, 3200, 0.5); tone(140, 1.2, 'sawtooth', 0.12, 900); break;
+    case 'thud': noise(0.25, 'lowpass', 600, 80, 0.8); tone(90, 0.3, 'sine', 0.5, -40); break;
+    case 'applause': for (let k = 0; k < 60; k++) noise(0.05, 'bandpass', 1800 + Math.random() * 1500, 2500, 0.05 + Math.random() * 0.1, Math.random() * 2.6); break;
+    case 'wink': tone(1400, 0.12, 'sine', 0.12, 600); break;
+    case 'fanfare': [[0, 0], [4, 0.15], [7, 0.3], [12, 0.45], [7, 0.62], [12, 0.75]].forEach(([s, at], k) => note(hz(s + 12), at, k === 5 ? 1.0 : 0.22, 'square', 0.09)); break;
+    case 'whoosh': noise(0.7, 'bandpass', 400, 2400, 0.3); break;
+  }
+}
+/** A music-box waltz under the intro: a bass on the beat, a twinkly tune on top. Plays `seconds`;
+ *  the function it returns fades it out (when the intro is skipped). */
+export function introMusic(seconds: number): () => void {
+  if (!audio || muted) return () => {};
+  const bus = audio.ac.createGain(); bus.connect(audio.out);
+  const beat = 0.42, chords = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]; // C, Am, F, G
+  const tune = [12, 16, 19, 16, 14, 12, 11, 14, 16, 17, 16, 14, 12, 7, 9, 11];
+  for (let bar = 0; bar * 3 * beat < seconds; bar++) {
+    const c = chords[bar % 4], at = bar * 3 * beat;
+    note(hz(c[0] - 12), at, beat * 0.9, 'triangle', 0.09, bus);
+    note(hz(c[1]), at + beat, beat * 0.6, 'sine', 0.04, bus); note(hz(c[2]), at + 2 * beat, beat * 0.6, 'sine', 0.04, bus);
+    for (let k = 0; k < 3; k++) if ((bar * 3 + k) % 2 === 0) note(hz(tune[(bar * 2 + (k >> 1)) % tune.length]), at + k * beat, beat * 1.4, 'sine', 0.06, bus);
+  }
+  const a = audio;
+  return () => { const t = a.ac.currentTime; bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(0, t + 0.4); setTimeout(() => bus.disconnect(), 600); };
+}

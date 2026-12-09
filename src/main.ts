@@ -2,7 +2,8 @@
 // The page: scenes, the HUD and the loop. The match is in game/sim.ts, its pure rules in
 // game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
 import { CONFIG, tune } from './config';
-import { muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { INTRO_CUES, INTRO_LENGTH, drawIntro } from './intro';
 import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
@@ -46,6 +47,7 @@ const cycle = <T,>(list: T[], v: T, d: number): T => list[(list.indexOf(v) + d +
 const OPTION_ROWS = [
   { label: 'Round da vincere', show: () => `${sim.settings.wins}`, change: (d: number) => { sim.settings.wins = Math.min(5, Math.max(1, sim.settings.wins + d)); } },
   { label: 'Bot', show: () => BOTS_NAME[sim.settings.bots], change: (d: number) => { sim.settings.bots = cycle(BOTS, sim.settings.bots, d); } },
+  { label: 'Intro', show: () => 'Rivedi', change: () => { saveSettings(); startIntro(); } },
   { label: 'Volume', show: () => `${Math.round(sim.settings.volume * 100)}%`, change: (d: number) => { sim.settings.volume = Math.round(Math.min(1, Math.max(0, sim.settings.volume + d * 0.1)) * 10) / 10; setVolume(sim.settings.volume); } },
 ];
 let optSel = 0, optPadY = 0, optPadX = 0;
@@ -204,6 +206,20 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
 let pauseSel = 0;
 const PAUSE_ITEMS = ['Riprendi', 'Torna al Lungomare', 'Esci al titolo'];
 const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 140, y: H / 2 + 10 + i * 68, w: 280, h: 56 });
+// ---- The intro (src/intro.ts): played once, the first time; "Rivedi" in the options ------------
+const INTRO_KEY = 'squagliati.intro';
+const intro = { t: 0, waiting: true, cue: 0, stop: (): void => {} };
+function introSeen(): boolean { try { return localStorage.getItem(INTRO_KEY) === '1'; } catch { return true; } }
+function startIntro(): void {
+  Object.assign(intro, { t: 0, cue: 0, waiting: true });
+  scene = 'intro';
+}
+function endIntro(): void {
+  intro.stop(); intro.stop = () => {};
+  try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* shown again next time */ }
+  toTitle();
+}
+const skipBox = (): { x: number; y: number; w: number; h: number } => ({ x: W - 170, y: H - 58, w: 150, h: 46 });
 function toTitle(): void { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
 
 // ---- The Lungomare: cups won in each hut, kept in this browser; what was chosen; how to get there
@@ -345,6 +361,34 @@ const scenes: Record<string, Scene> = {
       text(msg, W / 2, H - 78, 22, '#ffe9a8', 'center', 'rgba(40,15,50,.9)');
       rrect(-10, H - 50, W + 20, 60, 0, 'rgba(30,10,40,.72)');
       text(TOUCH ? CONTROLS_TOUCH : CONTROLS_LINE, W / 2, H - 26, 15, '#fff7e8');
+    },
+  },
+  intro: {
+    update(dt) {
+      const anyInput = hit.size > 0 || tap.on || pads.some(p => p.aHit);
+      if (intro.waiting) { // sound needs a first touch or key: then the film starts
+        if (!anyInput) return;
+        startAudio(); intro.waiting = false; intro.stop = introMusic(INTRO_LENGTH);
+        return;
+      }
+      if (pressed('Escape') || pressed('Enter') || pressed('Space') || inBox(skipBox()) || pads.some(p => p.aHit)) { endIntro(); return; }
+      intro.t += dt;
+      while (intro.cue < INTRO_CUES.length && INTRO_CUES[intro.cue].at <= intro.t) introSfx(INTRO_CUES[intro.cue++].name);
+      if (intro.t >= INTRO_LENGTH) endIntro();
+    },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      if (intro.waiting) {
+        ctx.fillStyle = '#0d0516'; ctx.fillRect(0, 0, W, H);
+        text('SQUAGLIATELA!', W / 2, H / 2 - 30, 72, '#e0507a', 'center', '#3a1d55');
+        const a = 0.55 + 0.45 * Math.sin(sim.state.t * 4); sim.state.t += 1 / 60;
+        ctx.globalAlpha = a; text(TOUCH ? 'Tocca per iniziare' : 'Premi un tasto per iniziare', W / 2, H / 2 + 50, 26, '#fff7e8'); ctx.globalAlpha = 1;
+        return;
+      }
+      drawIntro(intro.t, W, H);
+      const b = skipBox();
+      rrect(b.x, b.y, b.w, b.h, 12, 'rgba(255,255,255,.12)', 'rgba(255,255,255,.35)');
+      text('Salta', b.x + b.w / 2 - 10, b.y + b.h / 2, 20, '#fff7e8'); arrow2d(b.x + b.w - 30, b.y + b.h / 2, 1, 7, '#fff7e8');
     },
   },
   select: {
@@ -599,7 +643,7 @@ const onResize = (): void => { fit(sizeRenderer); if (scene) drawFrame(); };
 addEventListener('resize', onResize); onResize();
 sim.reset(seedFrom(CONFIG.seed));
 const asked = params.get('scene');
-scene = asked && asked in scenes ? asked : 'title';
+scene = asked && asked in scenes ? asked : !manual && !introSeen() ? 'intro' : 'title'; // a check starts on the title
 last = clock.now();
 if (manual) drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
