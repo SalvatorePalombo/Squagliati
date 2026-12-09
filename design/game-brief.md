@@ -73,13 +73,14 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 **Titolo:** SQUAGLIATELA! (prima: Squagliati). "Squagliarsela" = svignarsela: è quello che vogliono i concorrenti, ed è il tormentone del presentatore: «Vinci… e SQUAGLIATELA!»
 **Il Gorgo:** un vortice vivo con gli occhi, il papillon e un microfono. Presenta lo show, commenta le partite. *(provisional: aspetto da fare con Gemini)*
 **I mondi:** Isola, Foresta e Neve sono palle di vetro sullo scaffale dello studio, la collezione del Gorgo. Il Gorgo scuote una palla e ne risucchia gli abitanti in studio. Le palle non ancora vinte sono appannate.
+**Chi gioca dove** *(you said: "andiamo sull'isola e posso scegliere solo i personaggi dell'isola" · "mi va bene così")*: il Gorgo pesca da una palla alla volta, quindi in ogni mondo si gioca con gli abitanti di quel mondo. Vincendo un mondo i suoi abitanti restano in studio come ex concorrenti e da lì si possono usare in tutti i mondi. Ogni mondo ha 5-6 abitanti. L'intro e lo studio non nominano nessun mondo: lo studio ha piedistalli vuoti, ogni mondo porta la sua palla di vetro.
 **L'inizio del gioco:** intro a vignette (30–40 s, saltabile, solo la prima volta; "Rivedi l'intro" nelle opzioni) → lo studio dello show è il titolo: sul palco si entra e si sceglie il personaggio, dallo scaffale si sceglie il mondo → il mondo (per l'Isola il Lungomare) → i minigiochi. Le vecchie schermate del titolo e della scelta sull'isola spariscono.
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
 
 **Struttura:** due modi di giocare. In *Avventura* si gioca un mondo alla volta e vincendolo si sblocca il successivo. In *Partita libera* si sceglie tra i minigiochi già sbloccati.
-**Cast:** gli stessi 7 personaggi in tutti i mondi. Ogni mondo aggiunge 2 personaggi del posto, che si sbloccano vincendo quel mondo.
+**Cast:** ~~gli stessi 7 personaggi in tutti i mondi~~ → ogni mondo ha i suoi 5-6 abitanti (vedi Storia). L'Isola: gelato, granchio, coccodrillo, polpo, cocco, paperella. Il pinguino passa alla Neve. *(provisional)*
 **Il gelato** soffre il sole sull'Isola, nella Foresta soffre meno, sulla Neve è al suo meglio.
 **Regola della varietà:** ogni minigioco deve avere un modo di giocare che nessun altro ha.
 
