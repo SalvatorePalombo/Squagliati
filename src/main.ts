@@ -1,4 +1,4 @@
-// Squagliati: four gelati fight over the shade on a beach under a moving sun.
+// Squagliatela!: characters snatched from their worlds by the Gorgo play his show's party games to get home.
 // The page: scenes, the HUD and the loop. The match is in game/sim.ts, its pure rules in
 // game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
 import { CONFIG, tune } from './config';
@@ -14,7 +14,7 @@ import { STEP } from './game/rules';
 import * as sim from './game/sim';
 import type { BotLevel, Ctrl, Games } from './game/types';
 
-const TITLE = 'Squagliati';
+const TITLE = 'SQUAGLIATELA!';
 const CONTROLS = [
   'G1: WASD per muoversi, Spazio per l\'azione (spingi, lancia, scava, salta)',
   'G2: frecce per muoversi, Invio per l\'azione',
@@ -26,7 +26,7 @@ const CONTROLS = [
 const GAMES: Games[] = ['alternati', 'ombra', 'palloncino', 'castelli', 'onde'];
 const BOTS: BotLevel[] = ['facili', 'normali', 'tosti'];
 const BOTS_NAME: Record<BotLevel, string> = { facili: 'Facili', normali: 'Normali', tosti: 'Tosti' };
-const SAVE_KEY = 'squagliati.settings';
+const SAVE_KEY = 'squagliati.settings'; // keeps the old name: players keep their saved options
 function loadSettings(): void {
   try {
     const v = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
@@ -203,7 +203,7 @@ const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => 
 function toTitle(): void { seats.fill(null); joinT = -1; sim.reset(); scene = 'title'; }
 
 // ---- The Lungomare: cups won in each hut, kept in this browser; what was chosen; how to get there
-const CUPS_KEY = 'squagliati.coppe';
+const CUPS_KEY = 'squagliati.coppe'; // keeps the old name: players keep their cups
 let cups: Record<string, number> = {};
 try { cups = JSON.parse(localStorage.getItem(CUPS_KEY) || '{}') || {}; } catch { cups = {}; }
 function addCup(id: string): void { cups[id] = (cups[id] ?? 0) + 1; try { localStorage.setItem(CUPS_KEY, JSON.stringify(cups)); } catch { /* not kept */ } }

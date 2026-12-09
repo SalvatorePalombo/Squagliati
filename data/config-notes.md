@@ -1,4 +1,4 @@
-# Squagliati: what each value in config.json means
+# Squagliatela!: what each value in config.json means
 - `seed`: every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
 
 ## Arena

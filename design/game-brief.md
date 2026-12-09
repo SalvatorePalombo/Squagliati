@@ -1,4 +1,4 @@
-# Game Brief: Squagliati
+# Game Brief: Squagliatela!
 
 ## In your words
 "Hai presente crash bash? Se volessi ricostruirlo cosa mi proporresti" · "Vorrei renderlo originale anche nei minigiochi però, non copiare"
@@ -6,7 +6,7 @@
 After play: "Mi piace" · "Non mi piace palloncino, è da bilanciare e poi non capisco perché sono sempre dei gelati" → personaggi da scegliere prima di iniziare e casuali per i bot
 After play (earlier): "Mi piace" · migliore e peggiore: "Nessuno in particolare andiamo avanti"
 
-**Pitch:** Quattro personaggi da spiaggia si sfidano a spintoni in minigiochi estivi: le poche ombre sotto un sole che si sposta, un palloncino che nessuno vuole tenere.
+**Pitch:** Il Gorgo, un vortice con il papillon che presenta il game show «SQUAGLIATELA!», risucchia nel suo studio gli abitanti di mondi chiusi in palle di vetro: per tornare a casa devono vincere i suoi minigiochi a spintoni.
 
 **Genre:** party game in arena
 
@@ -66,6 +66,14 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Il Lungomare al posto del menu: scenografia di Gemini (design/riferimento-lungomare.png) vista di lato, i giocatori (senza bot) camminano sulla passerella ed entrano nelle cabine; si parte quando tutti sono nella stessa; chiosco Opzioni, barca per la Foresta (presto), coppe vinte sotto le porte *(you said: "la amo così, rendimela giocabile" · "mi piace tutto")*
 - [x] Caratteri: Fredoka per tutto, Luckiest Guy per titoli e messaggi grandi; targhe delle cabine con icone dipinte (ritagliate da una seconda immagine Gemini) e nome grande quando ti avvicini *(you said: "Fredoka, e Luckiest Guy per i titoli" · "sì tieni tutto")*
 - [x] Pinguino: modello Hunyuan col salvagente, con ali e piedi animati *(you said: "sì tieni tutto")*
+
+## Storia
+*(you said: "magari tutti i personaggi vengono portati via dal proprio mondo per fare questi giochi" · "anche il game show è bello… magari ci puoi mettere il presentatore" · "squagliatela come nome del gioco" · "vai, andiamo avanti così")*
+
+**Titolo:** SQUAGLIATELA! (prima: Squagliati). "Squagliarsela" = svignarsela: è quello che vogliono i concorrenti, ed è il tormentone del presentatore: «Vinci… e SQUAGLIATELA!»
+**Il Gorgo:** un vortice vivo con gli occhi, il papillon e un microfono. Presenta lo show, commenta le partite. *(provisional: aspetto da fare con Gemini)*
+**I mondi:** Isola, Foresta e Neve sono palle di vetro sullo scaffale dello studio, la collezione del Gorgo. Il Gorgo scuote una palla e ne risucchia gli abitanti in studio. Le palle non ancora vinte sono appannate.
+**L'inizio del gioco:** intro a vignette (30–40 s, saltabile, solo la prima volta; "Rivedi l'intro" nelle opzioni) → lo studio dello show è il titolo: sul palco si entra e si sceglie il personaggio, dallo scaffale si sceglie il mondo → il mondo (per l'Isola il Lungomare) → i minigiochi. Le vecchie schermate del titolo e della scelta sull'isola spariscono.
 
 ## Mondi
 *(you said: "vorrei un gioco più completo, come crash bash" · "stesso cast con personaggi locali, Isola Foresta Neve va bene")*
