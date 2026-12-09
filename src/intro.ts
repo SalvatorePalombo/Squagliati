@@ -51,13 +51,13 @@ function dizzy(s: number, x: number, y: number, i: number): void {
  *  (0..1), a tilt in radians, and a nudge in screen pixels. */
 interface Cam { zoom: number; cx: number; cy: number; rot?: number; dx?: number; dy?: number }
 interface Line { text: string; at: number; gorgo?: boolean }
-interface Panel { pic: HTMLImageElement; start: number; dur: number; cam(u: number, s: number): Cam; lines: Line[]; extra?(s: number, W: number, H: number): void; inPic?(s: number): void }
+interface Panel { into?: 'dolly' | 'flash' | 'spin'; pic: HTMLImageElement; start: number; dur: number; cam(u: number, s: number): Cam; lines: Line[]; extra?(s: number, W: number, H: number): void; inPic?(s: number): void }
 
 const ease = (u: number): number => u * u * (3 - 2 * u);
 const lerp = (a: number, b: number, u: number): number => a + (b - a) * u;
 /** A bouncy landing: 0 → 1 with a little bounce, over `d` seconds. */
 const bounce = (s: number, d: number): number => {
-  const u = Math.min(1, s / d);
+  const u = Math.max(0, Math.min(1, s / d));
   return 1 - Math.abs(Math.cos(u * Math.PI * 2.5)) * (1 - u) ** 2;
 };
 /** A pseudo-random number for particle i (the same every frame). */
@@ -108,7 +108,7 @@ export const PANELS: Panel[] = [
     extra: (s, W, H) => { if (s > 1.4) snow(s, W, H, Math.min(110, (s - 1.4) * 90), 60); },
   },
   { // 4. SLUUURP!
-    pic: img(risucchio), start: 17, dur: 5,
+    into: 'flash', pic: img(risucchio), start: 17, dur: 5,
     cam: (u, s) => ({ zoom: lerp(1.4, 1.02, ease(u)), cx: lerp(0.38, 0.5, ease(u)), cy: 0.5, rot: Math.sin(s * 3) * 0.05 * (1 - u), dx: Math.sin(s * 31) * 6 * (1 - u) }),
     lines: [],
     inPic: s => {
@@ -131,7 +131,7 @@ export const PANELS: Panel[] = [
     },
   },
   { // 5. the contestants land in the studio
-    pic: img(benvenuti), start: 22, dur: 5,
+    into: 'spin', pic: img(benvenuti), start: 22, dur: 5,
     cam: (u, s) => ({ zoom: lerp(1.12, 1.03, ease(u)), cx: 0.5, cy: 0.55, dy: -(1 - bounce(s, 0.9)) * 600 + (s > 0.55 && s < 1.0 ? Math.sin(s * 70) * 10 * (1 - (s - 0.55) / 0.45) : 0) }),
     lines: [{ text: 'Ahia… dove siamo?', at: 0.9 }, { text: '«Benvenuti in studio, concorrenti!»', at: 2.6, gorgo: true }],
     inPic: s => { // dazed after the fall: stars circle their heads
@@ -183,35 +183,52 @@ export const INTRO_CUES: { at: number; name: 'twinkle' | 'hmm' | 'shake' | 'slur
   { at: 0.4, name: 'twinkle' }, { at: 3.6, name: 'twinkle' }, { at: 8.6, name: 'hmm' }, { at: 12.9, name: 'shake' },
   { at: 17.3, name: 'slurp' }, { at: 22.6, name: 'thud' }, { at: 23.0, name: 'applause' }, { at: 29.6, name: 'wink' },
   { at: 31.4, name: 'fanfare' }, { at: 31.6, name: 'applause' },
+  { at: 5.5, name: 'whoosh' }, { at: 11.0, name: 'whoosh' }, { at: 21.5, name: 'whoosh' }, { at: 26.5, name: 'whoosh' },
 ];
 
-const FADE = 0.6;
-function drawPanel(p: Panel, t: number, W: number, H: number, alpha: number): void {
+/** How long two panels blend, in seconds. */
+const FADE = 1.1;
+/** Draws a panel; `zoom` and `rot` add to its camera, for the transitions. */
+function drawPanel(p: Panel, t: number, W: number, H: number, alpha: number, zoom = 1, rot = 0): void {
   const s = t - p.start, u = Math.max(0, Math.min(1, s / p.dur)), c = p.cam(u, s);
-  const base = Math.max(W / PIC.w, H / PIC.h), k = base * c.zoom;
+  const base = Math.max(W / PIC.w, H / PIC.h), k = base * c.zoom * zoom;
   // keep the picture covering the screen whatever the camera asks
   const hw = W / 2 / k, hh = H / 2 / k;
   const cx = Math.max(hw, Math.min(PIC.w - hw, c.cx * PIC.w)), cy = Math.max(hh, Math.min(PIC.h - hh, c.cy * PIC.h));
   ctx.save(); ctx.globalAlpha = alpha;
-  ctx.translate(W / 2 + (c.dx ?? 0), H / 2 + (c.dy ?? 0)); ctx.rotate(c.rot ?? 0); ctx.scale(k * 1.02, k * 1.02); ctx.translate(-cx, -cy);
+  ctx.translate(W / 2 + (c.dx ?? 0), H / 2 + (c.dy ?? 0)); ctx.rotate((c.rot ?? 0) + rot); ctx.scale(k * 1.02, k * 1.02); ctx.translate(-cx, -cy);
   if (p.pic.complete && p.pic.naturalWidth) ctx.drawImage(p.pic, 0, 0, PIC.w, PIC.h); else { ctx.fillStyle = '#1a0a28'; ctx.fillRect(0, 0, PIC.w, PIC.h); }
   p.inPic?.(s);
   ctx.restore();
-  ctx.save(); ctx.globalAlpha = alpha; p.extra?.(s, W, H); ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha; p.extra?.(Math.max(0, s), W, H); ctx.restore();
 }
 /** Draws the intro at time t (seconds) on a W×H screen. */
 export function drawIntro(t: number, W: number, H: number): void {
   ctx.fillStyle = '#0d0516'; ctx.fillRect(0, 0, W, H);
   const i = PANELS.findIndex(p => t < p.start + p.dur), cur = PANELS[i < 0 ? PANELS.length - 1 : i];
-  drawPanel(cur, t, W, H, 1);
   const next = PANELS[i + 1];
-  if (next && t > next.start - FADE) drawPanel(next, t, W, H, (t - (next.start - FADE)) / FADE);
+  // the blend runs across the cut: from FADE/2 before the next panel's start to FADE/2 after it
+  const pn = next ?? null, from = pn ? pn.start - FADE / 2 : Infinity;
+  const prev = i > 0 ? PANELS[i - 1] : null, inPrev = prev && t < cur.start + FADE / 2;
+  const [a, b, k] = pn && t >= from ? [cur, pn, (t - from) / FADE] : inPrev && prev ? [prev, cur, (t - (cur.start - FADE / 2)) / FADE] : [cur, null, 0];
+  if (!b) drawPanel(a, t, W, H, 1);
+  else {
+    const e = ease(Math.min(1, k)), kind = b.into ?? 'dolly';
+    if (kind === 'spin') { // sucked away: the old panel spins and rushes in, the new one drops in
+      drawPanel(a, t, W, H, 1 - e, 1 + e * 0.9, e * 1.4);
+      drawPanel(b, t, W, H, e);
+    } else { // a dolly through: the old pushes on in, the new arrives from a little closer
+      drawPanel(a, t, W, H, 1, 1 + e * 0.12);
+      drawPanel(b, t, W, H, e, 1.12 - e * 0.12);
+    }
+    if (kind === 'flash') { const f = 1 - Math.abs(k - 0.5) * 2; ctx.fillStyle = `rgba(255,252,240,${Math.max(0, f) * 0.9})`; ctx.fillRect(0, 0, W, H); }
+  }
   // the film's frame: a soft vignette and letterbox bars
   const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, W * 0.72);
   v.addColorStop(0, 'rgba(10,3,20,0)'); v.addColorStop(1, 'rgba(10,3,20,.55)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
   const bar = H * 0.09; ctx.fillStyle = '#0d0516'; ctx.fillRect(0, 0, W, bar); ctx.fillRect(0, H - bar, W, bar);
   // the caption: the newest line typed in, Gorgo's lines in gold
-  const p = next && t > next.start - FADE * 0.5 ? next : cur;
+  const p = cur;
   const line = [...p.lines].reverse().find(l => t - p.start >= l.at);
   if (line) {
     const age = t - p.start - line.at, shown = line.text.slice(0, Math.floor(age * 34)), pop = 1 + Math.max(0, 0.25 - age) * 0.6;

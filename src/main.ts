@@ -4,6 +4,7 @@
 import { CONFIG, tune } from './config';
 import { introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { INTRO_CUES, INTRO_LENGTH, drawIntro } from './intro';
+const CUES = [...INTRO_CUES].sort((x, y) => x.at - y.at);
 import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
@@ -373,7 +374,7 @@ const scenes: Record<string, Scene> = {
       }
       if (pressed('Escape') || pressed('Enter') || pressed('Space') || inBox(skipBox()) || pads.some(p => p.aHit)) { endIntro(); return; }
       intro.t += dt;
-      while (intro.cue < INTRO_CUES.length && INTRO_CUES[intro.cue].at <= intro.t) introSfx(INTRO_CUES[intro.cue++].name);
+      while (intro.cue < CUES.length && CUES[intro.cue].at <= intro.t) introSfx(CUES[intro.cue++].name);
       if (intro.t >= INTRO_LENGTH) endIntro();
     },
     draw() {
