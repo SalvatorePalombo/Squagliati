@@ -207,10 +207,9 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
 let pauseSel = 0;
 const PAUSE_ITEMS = ['Riprendi', 'Torna al Lungomare', 'Esci al titolo'];
 const pauseBox = (i: number): { x: number; y: number; w: number; h: number } => ({ x: W / 2 - 140, y: H / 2 + 10 + i * 68, w: 280, h: 56 });
-// ---- The intro (src/intro.ts): played once, the first time; "Rivedi" in the options ------------
+// ---- The intro (src/intro.ts): opens every launch, "Salta" skips it; "Rivedi" in the options ----
 const INTRO_KEY = 'squagliati.intro';
 const intro = { t: 0, waiting: true, cue: 0, stop: (): void => {} };
-function introSeen(): boolean { try { return localStorage.getItem(INTRO_KEY) === '1'; } catch { return true; } }
 function startIntro(): void {
   Object.assign(intro, { t: 0, cue: 0, waiting: true });
   scene = 'intro';
@@ -369,7 +368,7 @@ const scenes: Record<string, Scene> = {
       const anyInput = hit.size > 0 || tap.on || pads.some(p => p.aHit);
       if (intro.waiting) { // sound needs a first touch or key: then the film starts
         if (!anyInput) return;
-        startAudio(); intro.waiting = false; intro.stop = introMusic(INTRO_LENGTH);
+        startAudio(); intro.waiting = false; intro.stop = introMusic();
         return;
       }
       if (pressed('Escape') || pressed('Enter') || pressed('Space') || inBox(skipBox()) || pads.some(p => p.aHit)) { endIntro(); return; }
@@ -644,7 +643,7 @@ const onResize = (): void => { fit(sizeRenderer); if (scene) drawFrame(); };
 addEventListener('resize', onResize); onResize();
 sim.reset(seedFrom(CONFIG.seed));
 const asked = params.get('scene');
-scene = asked && asked in scenes ? asked : !manual && !introSeen() ? 'intro' : 'title'; // a check starts on the title
+scene = asked && asked in scenes ? asked : !manual ? 'intro' : 'title'; // the intro opens every launch (Salta skips it); a check starts on the title
 last = clock.now();
 if (manual) drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }

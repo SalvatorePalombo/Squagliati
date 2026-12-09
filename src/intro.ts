@@ -50,7 +50,7 @@ function dizzy(s: number, x: number, y: number, i: number): void {
 /** A camera on a panel at time u (0..1 through it): zoom, the image point at the screen's middle
  *  (0..1), a tilt in radians, and a nudge in screen pixels. */
 interface Cam { zoom: number; cx: number; cy: number; rot?: number; dx?: number; dy?: number }
-interface Line { text: string; at: number; gorgo?: boolean }
+interface Line { text: string; at: number; gorgo?: boolean; shout?: boolean }
 interface Panel { into?: 'dolly' | 'flash' | 'spin'; pic: HTMLImageElement; start: number; dur: number; cam(u: number, s: number): Cam; lines: Line[]; extra?(s: number, W: number, H: number): void; inPic?(s: number): void }
 
 const ease = (u: number): number => u * u * (3 - 2 * u);
@@ -152,10 +152,10 @@ export const PANELS: Panel[] = [
   { // 6. vincete… e SQUAGLIATELA!
     pic: img(squagliatela), start: 27, dur: 8,
     cam: u => ({ zoom: lerp(1.25, 1.04, ease(Math.min(1, u * 1.6))), cx: 0.5, cy: lerp(0.4, 0.48, ease(Math.min(1, u * 1.6))) }),
-    lines: [{ text: '«Volete tornare a casa?', at: 0.5, gorgo: true }, { text: 'Vincete… e SQUAGLIATELA!»', at: 2.8, gorgo: true }],
+    lines: [{ text: '«Volete tornare a casa?»', at: 0.5, gorgo: true }, { text: '«Vincete…»', at: 2.6, gorgo: true }, { text: 'SQUAGLIATELA!', at: 4.4, shout: true }],
     inPic: s => {
       // the Gorgo's face on his faceless body: smiling, then the wink
-      face(s > 2.6 ? faces.presentatore : faces.normale, 688, 318, 150, 1, s, speaking(PANELS[5], s));
+      face(s > 2.6 ? faces.presentatore : faces.normale, 688, 340, 150, 1, s, speaking(PANELS[5], s));
       // the logo lights up on the sign
       if (s > 4.4) {
         const p = bounce(s - 4.4, 0.8), size = Math.round(52 * p);
@@ -179,10 +179,10 @@ export const PANELS: Panel[] = [
 /** The intro's length in seconds. */
 export const INTRO_LENGTH = 35;
 /** Sounds, by time: main.ts plays each as the clock passes it. */
-export const INTRO_CUES: { at: number; name: 'twinkle' | 'hmm' | 'shake' | 'slurp' | 'thud' | 'applause' | 'wink' | 'fanfare' | 'whoosh' }[] = [
+export const INTRO_CUES: { at: number; name: 'twinkle' | 'hmm' | 'shake' | 'slurp' | 'thud' | 'applause' | 'wink' | 'fanfare' | 'whoosh' | 'crowd' }[] = [
   { at: 0.4, name: 'twinkle' }, { at: 3.6, name: 'twinkle' }, { at: 8.6, name: 'hmm' }, { at: 12.9, name: 'shake' },
   { at: 17.3, name: 'slurp' }, { at: 22.6, name: 'thud' }, { at: 23.0, name: 'applause' }, { at: 29.6, name: 'wink' },
-  { at: 31.4, name: 'fanfare' }, { at: 31.6, name: 'applause' },
+  { at: 31.4, name: 'crowd' }, { at: 31.9, name: 'applause' },
   { at: 5.5, name: 'whoosh' }, { at: 11.0, name: 'whoosh' }, { at: 21.5, name: 'whoosh' }, { at: 26.5, name: 'whoosh' },
 ];
 
@@ -231,9 +231,16 @@ export function drawIntro(t: number, W: number, H: number): void {
   const p = cur;
   const line = [...p.lines].reverse().find(l => t - p.start >= l.at);
   if (line) {
-    const age = t - p.start - line.at, shown = line.text.slice(0, Math.floor(age * 34)), pop = 1 + Math.max(0, 0.25 - age) * 0.6;
+    const age = t - p.start - line.at;
+    if (line.shout) { // the whole audience shouts it: big, all at once, bouncing in
+      const sz = Math.round(78 * bounce(age, 0.7)), wob = Math.sin(age * 9) * 0.03;
+      if (sz > 0) { ctx.save(); ctx.translate(W / 2, H - bar - 62); ctx.rotate(wob); text(line.text, 0, 0, sz, '#ffffff', 'center', '#e0507a'); ctx.restore(); }
+      text('— tutto il pubblico', W / 2 + 230, H - bar - 14, 18, '#ffd23f', 'center', 'rgba(13,5,22,.9)');
+    } else {
+    const shown = line.text.slice(0, Math.floor(age * 34)), pop = 1 + Math.max(0, 0.25 - age) * 0.6;
     ctx.save(); ctx.translate(W / 2, H - bar - 40); ctx.scale(pop, pop);
     text(shown, 0, 0, 32, line.gorgo ? '#ffd23f' : '#fff7e8', 'center', 'rgba(13,5,22,.9)'); ctx.restore();
+    }
   }
   // fade in from black, and out at the end
   const fade = Math.max(0, 1 - t / 0.8, (t - (INTRO_LENGTH - 0.8)) / 0.8);
