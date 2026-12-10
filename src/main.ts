@@ -2,7 +2,7 @@
 // The page: scenes, the HUD and the loop. The match is in game/sim.ts, its pure rules in
 // game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
 import { CONFIG, tune } from './config';
-import { introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { crowdSfx, introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { INTRO_CUES, INTRO_LENGTH, drawIntro } from './intro';
 const CUES = [...INTRO_CUES].sort((x, y) => x.at - y.at);
 import { loadFonts } from './fonts';
@@ -15,6 +15,8 @@ import { SIGN_PX, pixelScale, pixelToScreen } from './studio';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
+import { RANK, makeCrowd, react, reactionTo, tension, type Reaction } from './game/crowd';
+import { cheer } from './crowd3d';
 import type { BotLevel, Ctrl, Games } from './game/types';
 
 const TITLE = 'SQUAGLIATELA!';
@@ -205,6 +207,18 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
     const cx = b.x + sx * k, cy = b.y + sy * k, d = inward ? 1 : -1;
     ctx.beginPath(); ctx.moveTo(cx + sx * d * l, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + sy * d * l); ctx.stroke();
   }
+}
+// ---- The studio audience (src/game/crowd.ts): it reacts to what happens in the arena --------
+const crowd = makeCrowd();
+let heard = 0; // how many of sim's events the crowd has already reacted to
+function crowdDo(r: Reaction): void { if (react(crowd, r, sim.state.t, tune.crowdGap)) { crowdSfx(r); cheer(r, sim.state.t); } }
+function listenCrowd(): void {
+  if (heard > events.length) heard = 0; // the list was emptied
+  let best: Reaction | null = null; // of several at once (a fall and the round won), the biggest
+  for (; heard < events.length; heard++) { const r = reactionTo(events[heard]); if (r && (!best || RANK[r] > RANK[best])) best = r; }
+  if (events.length > 500) { events.splice(0, events.length - 50); heard = events.length; } // never grows without end
+  if (best) crowdDo(best);
+  else if (tension(crowd, sim.state, tune.castleTime, tune.crowdTension)) crowdDo('tensione');
 }
 let pauseSel = 0;
 const PAUSE_ITEMS = ['Riprendi', 'Torna al Lungomare', 'Esci al titolo'];
@@ -540,7 +554,8 @@ const scenes: Record<string, Scene> = {
   play: {
     update(dt) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
-      if (sim.updateRound(dt) === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) addCup(playing.id); } // a cup when a person wins
+      const end = sim.updateRound(dt); listenCrowd();
+      if (end === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) addCup(playing.id); } // a cup when a person wins
     },
     draw() {
       const st = sim.state;

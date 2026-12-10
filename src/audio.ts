@@ -97,6 +97,50 @@ export function introSfx(name: 'twinkle' | 'hmm' | 'shake' | 'slurp' | 'thud' | 
       for (let k = 0; k < 40; k++) noise(0.06, 'bandpass', 2000 + Math.random() * 1500, 2600, 0.08, 0.3 + Math.random() * 2); break;
   }
 }
+// ---- The studio audience (src/game/crowd.ts decides when) ------------------------------------
+/** One voice in the crowd: a buzzy tone through a vowel-shaped filter, its pitch sliding from f0 to
+ *  f1. With `beats`, it is cut into syllables ("ha-ha-ha") that many voices together make a laugh. */
+function voice(at: number, dur: number, f0: number, f1: number, vowel: number, vol: number, beats = 0): void {
+  if (!audio || muted) return;
+  const ac = audio.ac, t = ac.currentTime + at, o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  o.detune.value = (Math.random() - 0.5) * 60;
+  f.type = 'bandpass'; f.frequency.value = vowel; f.Q.value = 2.2;
+  g.gain.setValueAtTime(0.0001, t);
+  if (beats) { // syllables: each a quick swell and a drop, fading towards the end
+    const step = dur / beats;
+    for (let k = 0; k < beats; k++) {
+      const s = t + k * step, v = vol * (1 - k / (beats + 1));
+      g.gain.exponentialRampToValueAtTime(v, s + step * 0.25); g.gain.exponentialRampToValueAtTime(0.0001, s + step * 0.9);
+    }
+  } else { g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
+  o.connect(f).connect(g).connect(audio.out); o.start(t); o.stop(t + dur + 0.05);
+}
+const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
+/** The crowd's reactions: a laugh, an "ooooh", applause, a roar, or the "uuuh" of the last seconds. */
+export function crowdSfx(r: 'tensione' | 'risata' | 'ooh' | 'applausi' | 'boato'): void {
+  switch (r) {
+    case 'risata': // a dozen voices laughing out of step, higher and lower, "ha-ha-ha" falling away
+      for (let k = 0; k < 12; k++) { const p = rnd(170, 420); voice(rnd(0, 0.25), rnd(0.9, 1.4), p, p * 0.8, rnd(700, 1100), 0.05, 4 + Math.floor(rnd(0, 3))); }
+      noise(1.2, 'bandpass', 1400, 900, 0.06); break;
+    case 'ooh': // "ooooh": low round voices sliding down, then a few claps for who goes out
+      for (let k = 0; k < 10; k++) { const p = rnd(150, 320); voice(rnd(0, 0.12), rnd(1.1, 1.5), p * 1.15, p * 0.82, rnd(380, 520), 0.06); }
+      for (let k = 0; k < 18; k++) noise(0.05, 'bandpass', 1800 + Math.random() * 1500, 2500, 0.05 + Math.random() * 0.06, 0.9 + Math.random() * 1.2);
+      break;
+    case 'applausi':
+      for (let k = 0; k < 50; k++) noise(0.05, 'bandpass', 1800 + Math.random() * 1500, 2500, 0.05 + Math.random() * 0.09, Math.random() * 2);
+      for (let k = 0; k < 5; k++) { const p = rnd(260, 480); voice(rnd(0, 0.3), rnd(0.5, 0.8), p, p * 1.3, rnd(800, 1200), 0.04); } // a few "yay!"
+      break;
+    case 'boato': // a roar: the applause, many voices cheering upwards, and a whistle
+      for (let k = 0; k < 6; k++) noise(1.4, 'bandpass', 500 + k * 180, 900 + k * 200, 0.18, k * 0.02);
+      for (let k = 0; k < 70; k++) noise(0.05, 'bandpass', 2000 + Math.random() * 1500, 2600, 0.06 + Math.random() * 0.08, 0.2 + Math.random() * 2.6);
+      for (let k = 0; k < 10; k++) { const p = rnd(220, 460); voice(rnd(0, 0.3), rnd(1, 1.6), p, p * 1.35, rnd(700, 1200), 0.05); }
+      tone(1800, 0.25, 'sine', 0.06, 900); setTimeout(() => tone(1500, 0.4, 'sine', 0.06, -500), 280); break;
+    case 'tensione': // "uuuuh": voices rising slowly, held under the last seconds
+      for (let k = 0; k < 10; k++) { const p = rnd(140, 260); voice(rnd(0, 0.3), rnd(2.4, 3.2), p, p * 1.25, rnd(320, 450), 0.045); }
+      break;
+  }
+}
 /** A drum hit at `at`: kick, snare or a timpani boom, on the music's bus. */
 function drum(kind: 'kick' | 'snare' | 'timp', at: number, vol: number, dest: AudioNode): void {
   if (!audio || muted) return;

@@ -1,6 +1,10 @@
 # Squagliatela!: what each value in config.json means
 - `seed`: every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
 
+## Pubblico
+- `crowdGap`: s; after a reaction the crowd ignores anything no bigger for this long, so it never laughs at every shove
+- `crowdTension`: s before the end of a timed round (Castelli) when the crowd starts its "uuuh"
+
 ## Arena
 - `arenaRadius`: units; past it is the sea
 - `seaPenalty`: hp lost falling in the sea

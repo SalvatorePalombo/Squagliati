@@ -10,6 +10,7 @@ import lungomareUrl from './models/lungomare';
 import { buildCast, type Act, type CharView } from './cast';
 import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
 import { MAX_DRIPS } from './game/sim';
+import { buildCrowd, syncCrowd } from './crowd3d';
 import type { CharKind, FxName, Player, State } from './game/types';
 
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap
@@ -133,6 +134,7 @@ scallop(6.6, -3.5, 0.5); scallop(-5.6, 4.8, -0.8); conch(7.3, -2.0, 0.4); conch(
 const islandSet = new THREE.Group();
 for (const o of scene3.children.slice(islandFrom)) if (!waves.includes(o as THREE.Mesh)) islandSet.add(o);
 scene3.add(islandSet);
+buildCrowd(scene3, SEA_Y); // the studio audience on its floating stands
 
 // ---- The Lungomare: the hub, seen from the side. The painted backdrop (Gemini) stands on a plane
 // facing a camera that looks down at the boardwalk without perspective, so the characters walking
@@ -710,6 +712,7 @@ export function render3d(st: State): void {
   syncBalloon(st);
   syncCastles(st);
   syncWaves(st);
+  syncCrowd(st.t);
   syncHub(st);
   syncStudio(st);
   updateFx(st);
