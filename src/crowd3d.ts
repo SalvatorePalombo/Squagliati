@@ -14,15 +14,15 @@ const CELLS = [[0, 4, 114, 176], [118, 79, 148, 101], [270, 58, 108, 122], [382,
 /** Their pictures' common height: one drawn `h` pixels tall on a row is CELL_H tall in its cell. */
 const CELL_H = 130;
 
-/** The benches of the painted stands, in the painting's pixels (1344 × 756): a line from (x0, y0) to
+/** The benches of the painted stands, in the painting's pixels (1493 × 640): a line from (x0, y0) to
  *  (x1, y1) where the spectators' feet go, how many sit on it, and how tall they are drawn there. */
 export const ROWS: [number, number, number, number, number, number][] = [
-  [105, 330, 25, 460, 3, 46], [135, 335, 60, 470, 4, 48], [165, 340, 95, 475, 4, 50], // left
-  [165, 190, 300, 147, 4, 40], [195, 220, 320, 167, 4, 42],                           // back left
-  [425, 115, 560, 100, 4, 36], [430, 135, 570, 117, 4, 38],                           // back, left of the scores
-  [784, 100, 924, 120, 4, 36], [774, 117, 919, 140, 4, 38],                           // back, right
-  [1044, 152, 1179, 205, 4, 40], [1024, 167, 1159, 225, 4, 42],                       // back right
-  [1244, 320, 1309, 445, 3, 46], [1211, 330, 1274, 455, 4, 48], [1179, 340, 1239, 460, 4, 50], // right
+  [235, 280, 180, 395, 3, 40], [265, 285, 210, 405, 4, 42], [295, 290, 240, 410, 4, 44], // left, red awning
+  [305, 180, 425, 130, 4, 35], [325, 200, 440, 150, 4, 37],                           // back left, bunting
+  [525, 87, 645, 80, 4, 32], [527, 107, 650, 97, 4, 33],                              // back, blue awning
+  [858, 75, 973, 92, 4, 32], [848, 90, 968, 107, 4, 33],                              // back, bunting
+  [1078, 130, 1193, 165, 4, 35], [1060, 142, 1175, 185, 4, 37],                       // back right, yellow awning
+  [1263, 280, 1318, 390, 3, 40], [1228, 288, 1288, 400, 4, 42], [1198, 295, 1253, 410, 4, 44], // right, bunting
 ];
 
 interface Fan { s: THREE.Sprite; base: THREE.Vector3; w: number; h: number; ph: number; delay: number }

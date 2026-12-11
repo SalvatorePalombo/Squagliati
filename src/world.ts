@@ -61,24 +61,28 @@ const std = (c: number, rough = 0.8, extra: THREE.MeshStandardMaterialParameters
 
 // The sea is Gemini's painting of it (assets/tribune.webp: the water, its pale halo, the floating
 // stands of the audience), laid on the water's plane as the match camera sees it: each point of
-// the plane shows the pixel the painting has there for a 16:9 screen. So it stays in place on any
-// shape of screen and under the camera's shake; past its sides it is mirrored, past its top plain sea.
+// the plane shows the pixel the painting has there. The painting is 21:9, so it fills a phone's
+// long screen too; PAINT places it on a 16:9 screen (1344 × 756) so that its island sits just
+// inside ours, hidden. It stays in place under the camera's shake; past its edges it is mirrored.
+/** The painting's size, and the 16:9 screen pixel (X, Y) its pixel (cx, cy) lands on, at scale s. */
+export const PAINT = { w: 1493, h: 640, cx: 745, cy: 420, X: 674, Y: 488, s: 1.136 };
 const paintCam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 200);
 paintCam.position.copy(CAM); paintCam.lookAt(0, 0, -0.2); paintCam.updateMatrixWorld();
 const paintVP = new THREE.Matrix4().multiplyMatrices(paintCam.projectionMatrix, paintCam.matrixWorldInverse);
 const paintTex = new THREE.TextureLoader().load(tribuneUrl); // a data: URL, loaded as a plain image
 paintTex.colorSpace = THREE.SRGBColorSpace;
 const seaMat = new THREE.ShaderMaterial({
-  uniforms: { map: { value: paintTex }, paintVP: { value: paintVP }, sea: { value: new THREE.Color(SEA) } },
+  uniforms: { map: { value: paintTex }, paintVP: { value: paintVP }, paint: { value: new THREE.Vector4(PAINT.cx - PAINT.X / PAINT.s, PAINT.cy - PAINT.Y / PAINT.s, PAINT.w, PAINT.h) }, scale: { value: PAINT.s } },
   vertexShader: `uniform mat4 paintVP; varying vec4 vPaint;
     void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPaint = paintVP * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `uniform sampler2D map; uniform vec3 sea; varying vec4 vPaint;
+  fragmentShader: `uniform sampler2D map; uniform vec4 paint; uniform float scale; varying vec4 vPaint;
     void main() {
-      vec2 uv = vPaint.xy / vPaint.w * 0.5 + 0.5;
-      uv.x = uv.x < 0.0 ? -uv.x : uv.x > 1.0 ? 2.0 - uv.x : uv.x; // a screen wider than 16:9 sees the sides mirrored: the stands at the edges carry on
-      float past = max(-uv.y, uv.y - 1.0);                         // above or below the painting: plain sea
-      vec3 c = texture2D(map, clamp(uv, 0.002, 0.998)).rgb;
-      gl_FragColor = vec4(mix(c, sea, smoothstep(0.0, 0.05, past)), 1.0);
+      vec2 ndc = vPaint.xy / vPaint.w;
+      vec2 scr = vec2((ndc.x * 0.5 + 0.5) * 1344.0, (0.5 - ndc.y * 0.5) * 756.0); // on a 16:9 screen
+      vec2 px = paint.xy + scr / scale;                                          // in the painting
+      vec2 uv = vec2(px.x / paint.z, 1.0 - px.y / paint.w);
+      uv = abs(uv); uv = 1.0 - abs(1.0 - uv);                                     // mirrored past the edges
+      gl_FragColor = vec4(texture2D(map, clamp(uv, 0.001, 0.999)).rgb, 1.0);
       #include <colorspace_fragment>
     }`,
 });
@@ -87,10 +91,11 @@ sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y; scene3.add(sea);
 /** A pixel of the painting as the world point it shows (on a plane just above the water, where the
  *  stands' benches are) and the world size of one of its pixels there: for the audience. */
 function paintPixel(col: number, row: number): { at: THREE.Vector3; px: number } {
-  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(col / 1344 * 2 - 1, 1 - row / 756 * 2), paintCam);
+  const X = PAINT.X + (col - PAINT.cx) * PAINT.s, Y = PAINT.Y + (row - PAINT.cy) * PAINT.s; // on a 16:9 screen
+  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(X / 1344 * 2 - 1, 1 - Y / 756 * 2), paintCam);
   const at = new THREE.Vector3(); ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(SEA_Y + 0.4)), at);
   const ahead = at.clone().sub(paintCam.position).dot(paintCam.getWorldDirection(new THREE.Vector3()));
-  return { at, px: 2 * ahead * Math.tan(THREE.MathUtils.degToRad(20)) / 756 };
+  return { at, px: 2 * ahead * Math.tan(THREE.MathUtils.degToRad(20)) / 756 * PAINT.s };
 }
 let waves: THREE.Mesh[] = [];
 const waveMat = new THREE.MeshBasicMaterial({ color: 0xf2ffff, transparent: true, opacity: 0.9 });
