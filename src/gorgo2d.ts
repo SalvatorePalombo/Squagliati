@@ -1,7 +1,7 @@
 // The Gorgo commenting a match: his portrait (the faceless bust from the Gemini sheet, with one of
 // his face stickers on it) pops up under the scores with a speech bubble. src/game/commento.ts
 // picks the line; this draws it on the overlay canvas.
-import { FONT, ctx, rrect } from './screen';
+import { FONT, W, ctx, rrect } from './screen';
 import { SHOW, type Face, type Talk } from './game/commento';
 import bustoUrl from './models/gorgo-busto';
 import facciaNormale from './models/faccia-normale';
@@ -34,8 +34,10 @@ export function drawGorgoTalk(talk: Talk, now: number, x: number, y: number, h: 
     ctx.save(); ctx.translate(FACE.x * sc, FACE.y * sc); ctx.scale(1, bounce); ctx.drawImage(f, -fw / 2, -fh / 2, fw, fh); ctx.restore();
   }
   // the bubble, its tail pointing at his mouth
-  const size = Math.max(16, h * 0.15);
+  let size = Math.max(16, h * 0.15);
   ctx.font = `600 ${size}px ${FONT}`;
+  const room = W - x - w * 0.92 - 24 - size * 1.4, full = ctx.measureText(line.text).width;
+  if (full > room) { size *= room / full; ctx.font = `600 ${size}px ${FONT}`; } // a long line on a narrow screen: smaller type
   const tw = ctx.measureText(line.text).width, bx = w * 0.92, by = h * 0.18, bw = tw + size * 1.4, bh = size * 2.1;
   ctx.beginPath(); ctx.moveTo(bx + 6, by + bh * 0.55); ctx.lineTo(w * 0.7, h * 0.52); ctx.lineTo(bx + 6, by + bh * 0.85); ctx.closePath();
   ctx.fillStyle = '#fff7e8'; ctx.fill();

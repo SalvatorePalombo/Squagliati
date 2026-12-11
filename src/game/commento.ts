@@ -11,19 +11,19 @@ export interface Line { text: string; face: Face; rank: number }
 
 /** What he can say, by event; {chi} is who it happened to. */
 export const LINES: Record<string, { face: Face; rank: number; texts: string[] }> = {
-  ombra:      { face: 'presentatore', rank: 0, texts: ['Cercate l\'ombra, o vi squagliate!', 'Il sole picchia! Tutti all\'ombra!'] },
-  palloncino: { face: 'furbo', rank: 0, texts: ['Passatevi il palloncino… se ci riuscite!', 'Chi tiene il palloncino? Hehehe!'] },
-  castelli:   { face: 'presentatore', rank: 0, texts: ['Squadre pronte! Difendete i castelli!', 'Secchielli in mano, si costruisce!'] },
-  onde:       { face: 'furbo', rank: 0, texts: ['Arrivano le onde! Saltate!', 'Mare mosso stasera, eh?'] },
-  sea:        { face: 'risucchio', rank: 1, texts: ['Splash! {chi} fa il bagno!', 'Che tuffo, {chi}!', '{chi} in acqua! Hahaha!'] },
-  swamped:    { face: 'risucchio', rank: 1, texts: ['L\'onda si prende {chi}!', '{chi} travolto dall\'onda!'] },
-  stomp:      { face: 'furbo', rank: 1, texts: ['{chi} fatto a frittella!', 'Schiacciato! Povero {chi}!'] },
-  tensione:   { face: 'furbo', rank: 1, texts: ['Ultimi secondi!', 'Tic tac, tic tac…'] },
-  melted:     { face: 'risucchio', rank: 2, texts: ['{chi} si è squagliato!', 'Addio {chi}… tutto sciolto!'] },
-  popped:     { face: 'risucchio', rank: 2, texts: ['BUM! Il palloncino di {chi}!', 'Scoppiato in faccia a {chi}!'] },
-  flown:      { face: 'risucchio', rank: 2, texts: ['{chi} vola via! Ciao ciao!', 'Arrivederci, {chi}!'] },
-  roundWin:   { face: 'presentatore', rank: 3, texts: ['Round a {chi}!', '{chi} si prende il round!'] },
-  matchWin:   { face: 'presentatore', rank: 4, texts: ['{chi} VINCE! Applausi!', 'Campione della serata: {chi}!'] },
+  ombra:      { face: 'furbo', rank: 0, texts: ['Il sole è acceso. Chi si squaglia per primo?', 'Ombra per pochi. Gli altri? Gelato fuso!', 'Ho alzato il sole al massimo. Prego!'] },
+  palloncino: { face: 'furbo', rank: 0, texts: ['Il palloncino scoppierà. A chi? Hehehe…', 'Passatelo, se avete il coraggio!', 'Scommetto che scoppia in faccia al più lento!'] },
+  castelli:   { face: 'furbo', rank: 0, texts: ['Costruite pure. Tanto ve li distruggono!', 'Squadre! Fate finta di andare d\'accordo!', 'Castelli di sabbia… come i vostri sogni!'] },
+  onde:       { face: 'furbo', rank: 0, texts: ['Ho ordinato onde enormi. Buon bagno!', 'Chi sa nuotare? Nessuno? Perfetto!', 'Il mare ha fame stasera!'] },
+  sea:        { face: 'risucchio', rank: 1, texts: ['{chi} affoga in diretta! Che ascolti!', 'Bagnetto per {chi}! Sapone incluso!', '{chi} in acqua… i pesci ringraziano!', 'Glu glu glu, {chi}!'] },
+  swamped:    { face: 'risucchio', rank: 1, texts: ['{chi} spazzato via come una briciola!', 'L\'onda si mangia {chi}! Gnam!', '{chi}, il mare ti odia!'] },
+  stomp:      { face: 'furbo', rank: 1, texts: ['{chi} spiaccicato come una frittella!', 'Calpestato! {chi}, rialzati… se puoi!', '{chi} fa da tappeto! Hahaha!'] },
+  tensione:   { face: 'furbo', rank: 1, texts: ['Ultimi secondi! Qualcuno piangerà!', 'Tic tac… sento odore di sconfitta!', 'Sbrigatevi, lumache!'] },
+  melted:     { face: 'risucchio', rank: 2, texts: ['{chi} è una pozzanghera! Che tristezza!', 'Addio {chi}! Qualcuno prenda una cannuccia!', '{chi} squagliato! Lo serviamo in coppetta?'] },
+  popped:     { face: 'risucchio', rank: 2, texts: ['BUM! {chi} si è fatto saltare!', '{chi} esploso! Che spettacolo!', 'Scoppiato in faccia a {chi}! Bellissimo!'] },
+  flown:      { face: 'risucchio', rank: 2, texts: ['{chi} vola via! Non tornare!', 'Ciao ciao {chi}! Mandaci una cartolina!', '{chi} decolla! Volo di sola andata!'] },
+  roundWin:   { face: 'presentatore', rank: 3, texts: ['Round a {chi}! Fortuna, ovviamente.', '{chi} vince il round. Gli altri? Imbarazzanti!', 'Applausi per {chi}! E fischi per tutti gli altri!'] },
+  matchWin:   { face: 'presentatore', rank: 4, texts: ['{chi} VINCE! Gli altri restano nella mia collezione!', 'Campione: {chi}! Ma non illuderti…', '{chi} vince! Gli altri? Nel vetro per sempre!'] },
 };
 
 /** Which entry an event calls for, and the index of the player (or team) it is about. */
