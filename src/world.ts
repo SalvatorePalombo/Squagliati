@@ -11,13 +11,14 @@ import { buildCast, type Act, type CharView } from './cast';
 import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
 import { MAX_DRIPS } from './game/sim';
 import { buildCrowd, syncCrowd } from './crowd3d';
+import tribuneUrl from './models/tribune';
 import type { CharKind, FxName, Player, State } from './game/types';
 
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap
 // The look follows the key art: a toy island of warm yellow sand with a thick rounded edge,
 // saturated turquoise sea with a pale shallow halo, little white wave strokes, a puffy cloud,
 // a red and white umbrella, plump starfish and shells.
-const SEA = 0x1cc0cc, SAND = 0xf9c65a, SEA_Y = -0.65; // the water sits well below the sand: a thick toy rim shows
+const SEA = 0x24b6ac, SAND = 0xf9c65a, SEA_Y = -0.65; // the water sits well below the sand: a thick toy rim shows
 export const renderer = new THREE.WebGLRenderer({ canvas: world, antialias: !CHEAP });
 renderer.setClearColor(SEA);
 export function sizeRenderer(cw: number, ch: number): void {
@@ -58,9 +59,39 @@ function spotTex(from: number, inner = 'rgba(255,255,255,1)'): THREE.CanvasTextu
 const std = (c: number, rough = 0.8, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0, ...extra });
 
-// the sea, its shallow halo and the island's shadow on it
-const sea = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), std(SEA, 0.6));
+// The sea is Gemini's painting of it (assets/tribune.webp: the water, its pale halo, the floating
+// stands of the audience), laid on the water's plane as the match camera sees it: each point of
+// the plane shows the pixel the painting has there for a 16:9 screen. So it stays in place on any
+// shape of screen and under the camera's shake; past its sides it is mirrored, past its top plain sea.
+const paintCam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 200);
+paintCam.position.copy(CAM); paintCam.lookAt(0, 0, -0.2); paintCam.updateMatrixWorld();
+const paintVP = new THREE.Matrix4().multiplyMatrices(paintCam.projectionMatrix, paintCam.matrixWorldInverse);
+const paintTex = new THREE.TextureLoader().load(tribuneUrl); // a data: URL, loaded as a plain image
+paintTex.colorSpace = THREE.SRGBColorSpace;
+const seaMat = new THREE.ShaderMaterial({
+  uniforms: { map: { value: paintTex }, paintVP: { value: paintVP }, sea: { value: new THREE.Color(SEA) } },
+  vertexShader: `uniform mat4 paintVP; varying vec4 vPaint;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPaint = paintVP * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D map; uniform vec3 sea; varying vec4 vPaint;
+    void main() {
+      vec2 uv = vPaint.xy / vPaint.w * 0.5 + 0.5;
+      uv.x = uv.x < 0.0 ? -uv.x : uv.x > 1.0 ? 2.0 - uv.x : uv.x; // a screen wider than 16:9 sees the sides mirrored: the stands at the edges carry on
+      float past = max(-uv.y, uv.y - 1.0);                         // above or below the painting: plain sea
+      vec3 c = texture2D(map, clamp(uv, 0.002, 0.998)).rgb;
+      gl_FragColor = vec4(mix(c, sea, smoothstep(0.0, 0.05, past)), 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), seaMat);
 sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y; scene3.add(sea);
+/** A pixel of the painting as the world point it shows (on a plane just above the water, where the
+ *  stands' benches are) and the world size of one of its pixels there: for the audience. */
+function paintPixel(col: number, row: number): { at: THREE.Vector3; px: number } {
+  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(col / 1344 * 2 - 1, 1 - row / 756 * 2), paintCam);
+  const at = new THREE.Vector3(); ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(SEA_Y + 0.4)), at);
+  const ahead = at.clone().sub(paintCam.position).dot(paintCam.getWorldDirection(new THREE.Vector3()));
+  return { at, px: 2 * ahead * Math.tan(THREE.MathUtils.degToRad(20)) / 756 };
+}
 let waves: THREE.Mesh[] = [];
 const waveMat = new THREE.MeshBasicMaterial({ color: 0xf2ffff, transparent: true, opacity: 0.9 });
 function crescent(): THREE.ShapeGeometry {
@@ -73,8 +104,10 @@ function buildIsland(): void {
   // a shadow cast on the water to the left, then the pale shallow water around the island
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(R + 0.6, 64), new THREE.MeshBasicMaterial({ color: 0x0b7f8c, map: spotTex(0.7), transparent: true, opacity: 0.55, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.set(-2.4, SEA_Y + 0.01, 0.6); scene3.add(shadow);
+  shadow.visible = false; // the painted sea has its own halo, and no shadow
   const halo = new THREE.Mesh(new THREE.CircleGeometry(R + 3.2, 64), new THREE.MeshBasicMaterial({ color: 0x9df3ee, map: spotTex(0.72), transparent: true, opacity: 0.75, depthWrite: false }));
   halo.rotation.x = -Math.PI / 2; halo.position.y = SEA_Y + 0.015; scene3.add(halo);
+  halo.visible = false;
   // the island: a flat top with a thick rounded rim, like a disc of modelling clay
   const pts: THREE.Vector2[] = [new THREE.Vector2(0.001, 0)];
   const rr = 0.42;
@@ -134,7 +167,7 @@ scallop(6.6, -3.5, 0.5); scallop(-5.6, 4.8, -0.8); conch(7.3, -2.0, 0.4); conch(
 const islandSet = new THREE.Group();
 for (const o of scene3.children.slice(islandFrom)) if (!waves.includes(o as THREE.Mesh)) islandSet.add(o);
 scene3.add(islandSet);
-buildCrowd(scene3, SEA_Y); // the studio audience on its floating stands
+buildCrowd(scene3, paintPixel); // the studio audience on the painted stands
 
 // ---- The Lungomare: the hub, seen from the side. The painted backdrop (Gemini) stands on a plane
 // facing a camera that looks down at the boardwalk without perspective, so the characters walking
