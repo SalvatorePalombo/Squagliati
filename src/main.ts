@@ -11,7 +11,8 @@ import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touc
 import { H, TITLE_FONT, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
 import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
 import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
-import { SIGN_PX, pixelScale, pixelToScreen } from './studio';
+import { PEDESTALS_PX, SIGN_PX, pixelScale, pixelToScreen } from './studio';
+import { WORLDS, stepWorld } from './game/mondi';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
@@ -300,6 +301,38 @@ function cardAt(i: number): { x: number; y: number; w: number; h: number } {
   return { x: sx - CARD.w / 2, y: Math.min(sy + 4, H - 46 - CARD.h), w: CARD.w, h: CARD.h }; // always above the bottom strip
 }
 const readyBox = (i: number): { x: number; y: number; w: number; h: number } => { const c = cardAt(i); return { x: c.x + 14, y: c.y + 62, w: c.w - 28, h: 32 }; };
+/** The world being pointed at on the studio's pedestals, and when a closed one was last tried. */
+const world = { sel: 0, nope: -9 };
+/** A globe's place on screen: standing on its pedestal, `r` its radius. */
+function globeAt(k: number): { x: number; y: number; r: number } {
+  const s = pixelScale(H), r = PEDESTALS_PX.w * 0.62 * s;
+  const [x, y] = pixelToScreen(PEDESTALS_PX.cols[k], PEDESTALS_PX.row, W, H);
+  return { x, y: y - r * 0.92, r };
+}
+/** One world's snow globe (until its painted one comes): glass, a tinted inside, snow, its name.
+ *  The one pointed at bobs and glows; a closed one is dimmer, with a little lock. */
+function drawGlobe(k: number, t: number, on: boolean): void {
+  const wd = WORLDS[k], g = globeAt(k), bob = on ? Math.sin(t * 4) * g.r * 0.06 : 0, y = g.y + bob;
+  ctx.save();
+  if (on) { ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = g.r * 0.9; }
+  const gr = ctx.createRadialGradient(g.x - g.r * 0.35, y - g.r * 0.4, g.r * 0.1, g.x, y, g.r);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, wd.tint); gr.addColorStop(1, 'rgba(40,20,60,.85)');
+  ctx.globalAlpha = wd.open ? 1 : 0.55;
+  ctx.beginPath(); ctx.arc(g.x, y, g.r, 0, Math.PI * 2); ctx.fillStyle = gr; ctx.fill();
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
+  for (let f = 0; f < 6; f++) { // snow drifting inside
+    const a = f * 1.7 + t * 0.6, rr = g.r * (0.2 + (f % 3) * 0.22);
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(g.x + Math.cos(a) * rr, y + Math.sin(a * 1.3) * rr * 0.8, g.r * 0.05, 0, Math.PI * 2); ctx.fill();
+  }
+  if (!wd.open) { // a little padlock
+    const lx = g.x, ly = y + g.r * 0.15, u = g.r * 0.22;
+    ctx.lineWidth = u * 0.35; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(lx, ly - u * 0.4, u * 0.55, Math.PI, 0); ctx.stroke();
+    rrect(lx - u * 0.85, ly - u * 0.4, u * 1.7, u * 1.3, u * 0.25, '#ffd23f', '#7a4a10');
+  }
+  ctx.restore();
+  text(wd.name, g.x, g.y + g.r * 1.45, Math.max(13, Math.round(g.r * 0.32)), on ? '#ffd23f' : '#fff7e8', 'center', '#3a1d55');
+}
 function selectInput(i: number): { d: number; ok: boolean } {
   const c = seats[i];
   if (c === 'k0') return { d: (pressed('KeyD') ? 1 : 0) - (pressed('KeyA') ? 1 : 0), ok: pressed('Space') };
@@ -438,7 +471,7 @@ const scenes: Record<string, Scene> = {
         if (d) { sim.chars[i] = cycle(CHARS, sim.chars[i], d); ready[i] = false; sim.pickBotChars(true); sfx('menu'); }
         else if (ok && !ready[i]) { ready[i] = true; sfx('join', i); }
       }
-      if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) enterHub();
+      if (seats.some(Boolean) && seats.every((s, i) => !s || ready[i])) { scene = 'mondi'; world.nope = -9; sfx('menu'); }
     },
     draw() {
       poseLineup(SEAT_X, sim.state.t, 'studio');
@@ -461,6 +494,44 @@ const scenes: Record<string, Scene> = {
       }
       rrect(-10, H - 40, W + 20, 50, 0, 'rgba(30,10,40,.72)');
       text(TOUCH ? 'Tocca Conferma quando hai scelto' : 'Conferma con il tuo tasto di spinta · Esc per tornare indietro', W / 2, H - 20, 17, '#ffe9a8');
+    },
+  },
+  // The worlds: a snow globe on each pedestal; pick where to play. Only the open ones lead on.
+  mondi: {
+    update(dt) {
+      sim.state.t += dt;
+      if (pressed('Escape')) { ready.fill(false); scene = 'select'; sfx('menu'); return; }
+      let ok = false;
+      for (let i = 0; i < 4; i++) {
+        if (!seats[i] || seats[i] === 't') continue;
+        const inp = selectInput(i);
+        if (inp.d) { world.sel = stepWorld(world.sel, inp.d); sfx('menu'); }
+        ok ||= inp.ok;
+      }
+      if (tap.on) { // a globe tapped: pick it and go
+        const hit = WORLDS.findIndex((_, k) => { const g = globeAt(k); return Math.hypot(tap.x - g.x, tap.y - g.y) < g.r * 1.2; });
+        if (hit >= 0) { world.sel = hit; ok = true; }
+      }
+      if (!ok) return;
+      if (WORLDS[world.sel].open) { sfx('join', 0); enterHub(); }
+      else { world.nope = sim.state.t; sfx('menu'); }
+    },
+    draw() {
+      const t = sim.state.t;
+      poseLineup(SEAT_X, t, 'studio');
+      render3d(sim.state); ctx.clearRect(0, 0, W, H);
+      const w = WORLDS[world.sel];
+      { const [lx, ly] = pixelToScreen(SIGN_PX.col, SIGN_PX.row, W, H), room = SIGN_PX.w * pixelScale(H) * 0.9;
+        ctx.font = `100px ${TITLE_FONT}`; const size = Math.min(48, Math.floor(100 * room / ctx.measureText('Scegli il mondo').width));
+        text('Scegli il mondo', lx, ly - size * 0.35, size, '#e0507a', 'center', '#3a1d55');
+        text(w.open ? w.name : `${w.name} · presto!`, lx, ly + size * 0.75, Math.max(14, Math.round(size * 0.5)), '#6a3a7a'); }
+      WORLDS.forEach((wd, k) => drawGlobe(k, t, k === world.sel));
+      if (t - world.nope < 1.2) { // a closed world: "Presto!" over its globe
+        const g = globeAt(world.sel), a = Math.min(1, (1.2 - (t - world.nope)) * 3);
+        ctx.save(); ctx.globalAlpha = a; text('Presto!', g.x, g.y - g.r * 1.5 - (t - world.nope) * 20, Math.round(g.r * 0.7), '#ffd23f', 'center', '#3a1d55'); ctx.restore();
+      }
+      rrect(-10, H - 40, W + 20, 50, 0, 'rgba(30,10,40,.72)');
+      text(TOUCH ? 'Tocca una palla per entrare nel suo mondo' : 'Scegli con destra e sinistra · conferma con il tasto di spinta · Esc per tornare indietro', W / 2, H - 20, 17, '#ffe9a8');
     },
   },
   options: {

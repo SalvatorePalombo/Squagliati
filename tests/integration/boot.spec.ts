@@ -27,14 +27,18 @@ test('boots to the title screen with no errors @boot', async ({ page }) => {
 
 type P = { x: number; z: number; hp: number; wins: number };
 test('G1 joins, the match starts, G1 moves, and the same seed repeats it exactly', async ({ page }) => {
-  async function run(): Promise<{ picking: string; scene: string; moved: number; players: P[] }> { // seats, then the Lungomare, then a match
+  async function run(): Promise<{ picking: string; worlds: string; closed: string; scene: string; moved: number; players: P[] }> { // seats, then the Lungomare, then a match
     await open(page, 'manual=1&render=cheap&seed=7');
     return page.evaluate(() => {
       const g = window.game!;
       const ps = (): P[] => (g.state as { players: P[] }).players;
       g.press('Space'); g.step(1, false); g.step(200, false); // join, then the countdown
       const picking = g.scene;
-      g.press('Space'); g.step(1, false); // confirm the character: on to the Lungomare
+      g.press('Space'); g.step(1, false); // confirm the character: on to the worlds' globes
+      const worlds = g.scene;
+      g.press('KeyD'); g.step(1, false); g.press('Space'); g.step(1, false); // the Foresta is closed: still here
+      const closed = g.scene;
+      g.press('KeyA'); g.step(1, false); g.press('Space'); g.step(1, false); // the Isola: on to the Lungomare
       const st = g.state as { players: P[] }; const me = st.players[0] as P & { x: number; z: number };
       me.x = (372 - 1493 / 2) * 12 / 640; // in front of the Ombra contesa door (src/game/hub.ts)
       g.press('Space'); g.step(1, false); // in by the door
@@ -44,11 +48,13 @@ test('G1 joins, the match starts, G1 moves, and the same seed repeats it exactly
       g.hold('KeyD', true); g.step(60, false); g.hold('KeyD', false);
       const moved = ps()[0].x - x0;
       g.step(600, false);
-      return { picking, scene: g.scene, moved, players: ps().map(p => ({ x: p.x, z: p.z, hp: p.hp, wins: p.wins })) };
+      return { picking, worlds, closed, scene: g.scene, moved, players: ps().map(p => ({ x: p.x, z: p.z, hp: p.hp, wins: p.wins })) };
     });
   }
   const first = await run();
   expect(first.picking).toBe('select');
+  expect(first.worlds).toBe('mondi');
+  expect(first.closed).toBe('mondi');
   expect(first.scene).toBe('play');
   expect(first.moved).toBeGreaterThan(config.moveSpeed.value * 0.5);
   expect(await run()).toEqual(first);

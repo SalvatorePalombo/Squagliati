@@ -15,6 +15,9 @@ export const STUDIO = 2;
  *  about 0.23 times as tall as it is wide, so the camera looks down by asin(0.23). */
 export const BG = { w: 1344, h: 756, feetCol: 672, feetRow: 572, px: 0.015, tilt: Math.asin(0.23) } as const;
 /** Where the marquee sign's face is in the picture, in pixels, and how wide. */
+/** The tops of the six golden pedestals on the back counter, in backdrop pixels: where the worlds'
+ *  globes stand (src/game/mondi.ts), and how wide a top is. */
+export const PEDESTALS_PX = { cols: [270, 430, 590, 752, 912, 1070], row: 384, w: 100 };
 export const SIGN_PX = { col: 672, row: 150, w: 330 } as const;
 /** The world point the line-up stands on: the camera is centred on it. */
 export const TARGET = new THREE.Vector3(0, 0, 1.2);
