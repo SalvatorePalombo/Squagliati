@@ -67,6 +67,8 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Caratteri: Fredoka per tutto, Luckiest Guy per titoli e messaggi grandi; targhe delle cabine con icone dipinte (ritagliate da una seconda immagine Gemini) e nome grande quando ti avvicini *(you said: "Fredoka, e Luckiest Guy per i titoli" · "sì tieni tutto")*
 - [x] Pinguino: modello Hunyuan col salvagente, con ali e piedi animati *(you said: "sì tieni tutto")*
 - [x] Il pubblico dello show attorno all'arena: mare e tribune dipinti da Gemini (design/riferimento-tribune-larga.jpg, 21:9 per i telefoni lunghi) proiettati sul piano dell'acqua, spettatori ritagliati da una seconda immagine (design/riferimento-pubblico.jpg) seduti sulle panche *(you said: "vai")*; ridono a chi cade in acqua o viene schiacciato, "ooooh" a chi è fuori, applausi al round, boato alla vittoria, "uuuh" negli ultimi 5 s dei Castelli; mai due reazioni piccole di fila (`crowdGap`) *(you said: "scegli tu, mi va bene come hai suggerito")*
+- [x] Lungomare: la ringhiera davanti (pali, corde, salvagenti) ritagliata dal dipinto e ridisegnata sopra i personaggi, che ci passano dietro *(you said: "facciamo le rifiniture")*
+- [x] Il Gorgo commenta le partite: ritratto sotto i punteggi con le sue facce e un fumetto (inizio del gioco, tuffi, schiacciate, eliminati, ultimi secondi, round, vittoria), in lingua-Gorgo; una battuta più grossa parla sopra una più piccola *(you said: "e dopo il gorgo che commenta")*
 
 ## Storia
 *(you said: "magari tutti i personaggi vengono portati via dal proprio mondo per fare questi giochi" · "anche il game show è bello… magari ci puoi mettere il presentatore" · "squagliatela come nome del gioco" · "vai, andiamo avanti così")*

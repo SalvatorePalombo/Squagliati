@@ -7,6 +7,7 @@ import { H, W, world } from './screen';
 import { PCOL, PDARK, TCOL } from './game/palette';
 import { BACKDROP, PX } from './game/hub';
 import lungomareUrl from './models/lungomare';
+import davantiUrl from './models/lungomare-davanti';
 import { buildCast, type Act, type CharView } from './cast';
 import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
 import { MAX_DRIPS } from './game/sim';
@@ -188,6 +189,14 @@ const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(BACKDROP.w * PX, BACKDRO
 backdrop.rotation.x = -BACKDROP.tilt; // facing the camera
 backdrop.position.copy(hubDir).multiplyScalar(14); backdrop.renderOrder = -10; backdrop.layers.set(HUB);
 scene3.add(backdrop);
+// The boardwalk's front railing (posts, ropes, life rings: tools/lungomare-davanti.py cuts it out of
+// the same painting), drawn again over the characters, so they walk behind it and not across it.
+const frontTex = new THREE.TextureLoader().load(davantiUrl);
+frontTex.colorSpace = THREE.SRGBColorSpace;
+const front = new THREE.Mesh(backdrop.geometry, new THREE.MeshBasicMaterial({ map: frontTex, fog: false, transparent: true, depthTest: false, depthWrite: false }));
+front.rotation.x = -BACKDROP.tilt; front.position.copy(hubDir).multiplyScalar(-8); // nearer the camera: the same place on screen
+front.renderOrder = 1000; front.layers.set(HUB);
+scene3.add(front);
 for (const l of scene3.children) if ((l as THREE.Light).isLight) l.layers.enable(HUB);
 /** The hub camera's half view in world units, and where it is looking along the boardwalk. */
 const hubView = { halfW: 1, halfH: 1, x: 0 };

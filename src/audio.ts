@@ -141,6 +141,11 @@ export function crowdSfx(r: 'tensione' | 'risata' | 'ooh' | 'applausi' | 'boato'
       break;
   }
 }
+/** The Gorgo talking in his own tongue: a babble of short low syllables, as many as the line needs. */
+export function gorgoBlah(letters: number): void {
+  const n = Math.max(3, Math.min(9, Math.round(letters / 4)));
+  for (let k = 0; k < n; k++) { const p = rnd(130, 210); voice(k * 0.085, 0.11, p * 1.1, p * 0.9, rnd(550, 900), 0.09); }
+}
 /** A drum hit at `at`: kick, snare or a timpani boom, on the music's bus. */
 function drum(kind: 'kick' | 'snare' | 'timp', at: number, vol: number, dest: AudioNode): void {
   if (!audio || muted) return;

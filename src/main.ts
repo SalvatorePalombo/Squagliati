@@ -2,7 +2,7 @@
 // The page: scenes, the HUD and the loop. The match is in game/sim.ts, its pure rules in
 // game/rules.ts, the 3D beach in world.ts; what the checks drive is in hook.ts.
 import { CONFIG, tune } from './config';
-import { crowdSfx, introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
+import { crowdSfx, gorgoBlah, introMusic, introSfx, muted, setMuted, setVolume, sfx, startAudio } from './audio';
 import { INTRO_CUES, INTRO_LENGTH, drawIntro } from './intro';
 const CUES = [...INTRO_CUES].sort((x, y) => x.at - y.at);
 import { loadFonts } from './fonts';
@@ -17,6 +17,8 @@ import { STEP } from './game/rules';
 import * as sim from './game/sim';
 import { RANK, makeCrowd, react, reactionTo, tension, type Reaction } from './game/crowd';
 import { cheer } from './crowd3d';
+import { LINES, lineFor, lineKey, mayTalk, type Talk } from './game/commento';
+import { drawGorgoTalk } from './gorgo2d';
 import type { BotLevel, Ctrl, Games } from './game/types';
 
 const TITLE = 'SQUAGLIATELA!';
@@ -91,6 +93,11 @@ function drawCastleLabels(): void {
   });
 }
 const MODE_NAME = { ombra: 'Ombra contesa', palloncino: 'Palloncino', castelli: 'Castelli di sabbia', onde: 'Onde' } as const;
+/** The Gorgo's portrait and bubble, under the scores on the left. */
+function drawGorgo(): void {
+  const k = Math.min(1, W / 1240);
+  drawGorgoTalk(talk, sim.state.t, 14, 84 * k + 4, Math.min(150, H * 0.2));
+}
 function drawHud(): void {
   // the four cards need 1240 logical px: on a narrower screen the card row scales down to fit
   const k = Math.min(1, W / 1240), HW = W / k;
@@ -212,13 +219,28 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
 const crowd = makeCrowd();
 let heard = 0; // how many of sim's events the crowd has already reacted to
 function crowdDo(r: Reaction): void { if (react(crowd, r, sim.state.t, tune.crowdGap)) { crowdSfx(r); cheer(r, sim.state.t); } }
+const talk: Talk = { line: null, at: -1e9 }; // what the Gorgo is saying (src/game/commento.ts)
+function gorgoSays(key: string, who: string): void {
+  if (!mayTalk(talk, LINES[key].rank, sim.state.t)) return;
+  talk.line = lineFor(key, who, talk.line?.text ?? '', n => Math.floor(Math.random() * n)); talk.at = sim.state.t;
+  gorgoBlah(talk.line.text.length);
+}
 function listenCrowd(): void {
   if (heard > events.length) heard = 0; // the list was emptied
   let best: Reaction | null = null; // of several at once (a fall and the round won), the biggest
-  for (; heard < events.length; heard++) { const r = reactionTo(events[heard]); if (r && (!best || RANK[r] > RANK[best])) best = r; }
+  let said: { key: string; who: string } | null = null;
+  for (; heard < events.length; heard++) {
+    const e = events[heard], r = reactionTo(e);
+    if (r && (!best || RANK[r] > RANK[best])) best = r;
+    const l = lineKey(e);
+    if (l && (!said || LINES[l.key].rank > LINES[said.key].rank)) {
+      said = { key: l.key, who: l.team ? TNAME[l.who] ?? '' : sim.state.players[l.who]?.name ?? '' };
+    }
+  }
   if (events.length > 500) { events.splice(0, events.length - 50); heard = events.length; } // never grows without end
   if (best) crowdDo(best);
-  else if (tension(crowd, sim.state, tune.castleTime, tune.crowdTension)) crowdDo('tensione');
+  else if (tension(crowd, sim.state, tune.castleTime, tune.crowdTension)) { crowdDo('tensione'); said ??= { key: 'tensione', who: '' }; }
+  if (said) gorgoSays(said.key, said.who);
 }
 let pauseSel = 0;
 const PAUSE_ITEMS = ['Riprendi', 'Torna al Lungomare', 'Esci al titolo'];
@@ -560,7 +582,7 @@ const scenes: Record<string, Scene> = {
     draw() {
       const st = sim.state;
       render3d(st); ctx.clearRect(0, 0, W, H);
-      drawCastleLabels(); drawLabels(); drawHud(); drawTouch();
+      drawCastleLabels(); drawLabels(); drawHud(); drawGorgo(); drawTouch();
       if (scene === 'play') drawRoundButton(pauseButton, 'pause');
       if (st.phase === 'intro') {
         const sub = st.mode === 'onde' ? 'Basse: saltale · Alte: scansale dalla striscia blu · In aria premi di nuovo: schianto!'
@@ -610,6 +632,7 @@ const scenes: Record<string, Scene> = {
       const w = st.players[st.winner];
       text(st.gained, W / 2, H / 2 - 40, 52, w ? PCSS[w.i] : '#fff', 'center', 'rgba(60,25,10,.9)');
       text(`${st.round} round giocati · ${TOUCH ? 'tocca' : 'Invio o Spazio'} per tornare al Lungomare`, W / 2, H / 2 + 30, 24, '#fff7e8', 'center', 'rgba(60,25,10,.9)');
+      drawGorgoTalk(talk, st.t, 14, 14, Math.min(150, H * 0.2)); // "campione della serata!"
     },
   },
 };
