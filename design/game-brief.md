@@ -70,6 +70,12 @@ Dal 2° round le ombre sono più piccole e veloci, al 4° il sole picchia più f
 - [x] Lungomare: la ringhiera davanti (pali, corde, salvagenti) ritagliata dal dipinto e ridisegnata sopra i personaggi, che ci passano dietro *(you said: "facciamo le rifiniture")*
 - [x] Il Gorgo commenta le partite: ritratto sotto i punteggi con le sue facce e un fumetto (inizio del gioco, tuffi, schiacciate, eliminati, ultimi secondi, round, vittoria), in lingua-Gorgo; una battuta più grossa parla sopra una più piccola *(you said: "e dopo il gorgo che commenta")*
 - [x] Scelta del mondo nello studio: una palla di neve per mondo sui sei piedistalli (Isola aperta; Foresta, Neve, Deserto, Dolcelandia, Abissi con lucchetto e "Presto!"); palle dipinte da Gemini (design/riferimento-palle.jpg) *(you said: "andiamo avanti?")*
+- [x] La Foresta (secondo mondo): si apre vincendo la Sfida dell'Isola (con un giocatore vero); il Sentiero del bosco (design/sentiero-foresta.jpg) con quattro casette, la Sfida della Foresta nel grande albero e il ponte per tornare all'Isola; vincendo la Sfida della Foresta i suoi abitanti diventano giocabili ovunque *(you said: "Foresta!", "Vinci all'Isola")*
+  - Pioggia di pigne: le pigne cadono (l'ombra avvisa), ogni colpo costa una pallina, vince l'ultimo in piedi
+  - Un, due, tre… Gufo!: corsa verso il gufo sul ceppo a destra; chi si muove mentre guarda torna alla partenza
+  - Lucciole: di notte, si riempie il barattolo; una spinta o il ruscello ne fanno scappare metà; vince il più pieno in 45 s
+  - Miele e api: chi tiene il miele fa punti, lo sciame lo punge e il vaso vola via; una spinta lo ruba; primo a 15 s
+  - Abitanti: riccio, gufo, scoiattolo, volpe, rana, lumaca (provvisori fatti di forme, in attesa dei modelli Hunyuan); nella Foresta i bot sono abitanti della Foresta
 
 ## Storia
 *(you said: "magari tutti i personaggi vengono portati via dal proprio mondo per fare questi giochi" · "anche il game show è bello… magari ci puoi mettere il presentatore" · "squagliatela come nome del gioco" · "vai, andiamo avanti così")*

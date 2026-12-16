@@ -67,6 +67,12 @@ export function sfx(name: SfxName, i = 0): void {
     case 'jump': tone(330 + i * 30, 0.14, 'triangle', 0.18, 420); break;
     case 'wave': noise(1.1, 'lowpass', 300, 900, 0.35); noise(0.6, 'highpass', 1800, 3000, 0.12, 0.4); break;
     case 'throw': tone(300, 0.22, 'sine', 0.14, 500); noise(0.15, 'highpass', 1500, 2500, 0.1); break;
+    // the Foresta
+    case 'cone': noise(0.12, 'lowpass', 700, 150, 0.55); tone(140, 0.12, 'triangle', 0.3, -60); noise(0.25, 'highpass', 3000, 1500, 0.12, 0.05); break; // a woody thunk and rustling needles
+    case 'whistle': tone(1400, 0.12, 'sine', 0.14, 400); setTimeout(() => tone(1100, 0.22, 'sine', 0.14, -300), 140); break; // the owl's "hoo-hoo"
+    case 'firefly': tone(1800 + i * 120, 0.07, 'sine', 0.1); setTimeout(() => tone(2400 + i * 120, 0.09, 'sine', 0.08), 60); break; // a tiny chime
+    case 'buzz': tone(220, 0.3, 'sawtooth', 0.05, 30); break;
+    case 'sting': tone(900, 0.08, 'square', 0.12, 600); noise(0.15, 'bandpass', 2500, 1500, 0.3); tone(240, 0.35, 'sawtooth', 0.07, 40); break; // ouch, and the bees buzzing off
   }
 }
 

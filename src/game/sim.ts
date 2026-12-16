@@ -1,7 +1,7 @@
 // The match: rounds, shades, gelati, shoves, melting and the bots. No browser: sounds, splashes
 // and people's input come in through hooks, so Vitest can play whole rounds in Node.
 import { tune } from '../config';
-import { CHARS, CHAR_NAME } from './palette';
+import { CAST_OF, CHARS, CHAR_NAME } from './palette';
 import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, waveHits, wavePace, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
 import { DOORS_OF, WALKS, doorAt, onWalk } from './hub';
 import * as foresta from './foresta';
@@ -26,14 +26,15 @@ export const seats: Ctrl[] = [null, null, null, null];
 /** Each seat's character. */
 export const chars: CharKind[] = ['gelato', 'granchio', 'coccodrillo', 'polpo'];
 
-/** Bots take a character at random, one nobody else has. With onlyClashes, only bots whose
+/** Bots take a character at random, one nobody else has: in the Foresta one of its inhabitants
+ *  (they are at home there), elsewhere anyone playable. With onlyClashes, only bots whose
  *  character someone else now has pick again. */
 export function pickBotChars(onlyClashes = false): void {
   const taken = new Set(chars.filter((_, i) => seats[i]));
   for (let i = 0; i < 4; i++) {
     if (seats[i]) continue;
     if (onlyClashes && !taken.has(chars[i])) { taken.add(chars[i]); continue; }
-    const free = CHARS.filter(c => !taken.has(c));
+    const free = (settings.world === 'foresta' ? CAST_OF.foresta : CHARS).filter(c => !taken.has(c));
     chars[i] = free[Math.floor(rng() * free.length)];
     taken.add(chars[i]);
   }

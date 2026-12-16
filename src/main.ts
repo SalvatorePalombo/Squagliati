@@ -8,7 +8,7 @@ const CUES = [...INTRO_CUES].sort((x, y) => x.at - y.at);
 import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
-import { FONT, H, TITLE_FONT, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { FONT, H, TITLE_FONT, W, arrow2d, balloonIcon, firefly2d, honey2d, leaf2d, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
 import { backdropScale, backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
 import { DOORS_OF, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
 import { PEDESTALS_PX, SIGN_PX, pixelScale, pixelToScreen } from './studio';
@@ -124,13 +124,25 @@ function drawHud(): void {
         rrect(x + 58, y + 40, 120, 12, 6, 'rgba(255,255,255,.15)');
         rrect(x + 58, y + 40, 6 + 114 * p.lift, 12, 6, p.lift > tune.liftDrift ? '#ff7a5c' : '#9fd8ff');
       }
+    } else if (st.mode === 'lucciole') { // the jar: how many fireflies
+      firefly2d(x + 40, y + 46, 8);
+      text(`${p.pts}`, x + 56, y + 47, 20, '#fff27a', 'left');
+    } else if (st.mode === 'miele') { // the honey: seconds held, towards the goal
+      honey2d(x + 38, y + 46, 9);
+      rrect(x + 58, y + 40, 150, 12, 6, 'rgba(255,255,255,.15)');
+      rrect(x + 58, y + 40, 6 + 144 * Math.min(1, p.pts / tune.honeyGoal), 12, 6, '#ffc23d');
+    } else if (st.mode === 'unduetre') { // nothing to lose here but ground: no bars
     } else for (let k = 0; k < n; k++) { // freshness, one segment a scoop's worth
       const f = Math.max(0, Math.min(1, (p.hp - k * hps) / hps));
       rrect(x + 30 + k * 34, y + 40, 30, 12, 5, 'rgba(255,255,255,.15)');
       if (f > 0) rrect(x + 30 + k * 34, y + 40, Math.max(8, 30 * f), 12, 5, PCSS[i]);
     }
-    const out = p.out === 'popped' ? 'scoppiato' : p.out === 'flown' ? 'volato via' : p.out === 'washed' ? 'travolto' : p.char === 'gelato' ? 'sciolto' : 'cotto';
-    const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : st.mode === 'onde'
+    const out = p.out === 'popped' ? 'scoppiato' : p.out === 'flown' ? 'volato via' : p.out === 'washed' ? 'travolto' : p.out === 'bonked' ? 'pignato' : p.char === 'gelato' ? 'sciolto' : 'cotto';
+    const forest = st.mode === 'pigne' ? (p.stun > 0 ? 'bonk!' : '')
+      : st.mode === 'unduetre' ? (p.stun > 0 ? 'si ricomincia!' : '')
+      : st.mode === 'lucciole' ? (p.stun > 0 ? 'rovesciato!' : '')
+      : st.mode === 'miele' ? (st.honey?.holder === p.i ? 'scappa!' : p.stun > 0 ? 'punto!' : '') : null;
+    const status = !p.alive ? out : p.sea > 0 ? 'in acqua!' : forest !== null ? forest : st.mode === 'onde'
       ? (p.air > 0 ? (p.pound ? 'schianto!' : 'in volo!') : p.swept > 0 ? 'travolto!' : p.stun > tune.slamStun + 0.01 ? 'schiacciato!' : p.stun > 0 ? 'frastornato!' : '')
       : st.mode === 'castelli'
       ? (p.dig > 0 ? 'scava…' : p.carry > 0 ? 'portalo!' : p.stun > 0 ? 'bonk!' : '')
@@ -145,8 +157,20 @@ function drawHud(): void {
   });
   ctx.restore();
   rrect(W / 2 - 175, H - 50, 350, 38, 12, 'rgba(48,24,12,.6)');
-  if (st.mode === 'ombra') sun2d(W / 2 - 148, H - 31, 11, st.heat || 1); else if (st.mode === 'castelli') bucketIcon(W / 2 - 148, H - 31, 10, '#ffd23f'); else if (st.mode === 'onde') waveIcon(W / 2 - 148, H - 31, 10); else balloonIcon(W / 2 - 148, H - 33, 10);
+  if (st.mode === 'pigne' || st.mode === 'unduetre') leaf2d(W / 2 - 148, H - 31, 10); else if (st.mode === 'lucciole') firefly2d(W / 2 - 148, H - 31, 8); else if (st.mode === 'miele') honey2d(W / 2 - 148, H - 31, 9);
+  else if (st.mode === 'ombra') sun2d(W / 2 - 148, H - 31, 11, st.heat || 1); else if (st.mode === 'castelli') bucketIcon(W / 2 - 148, H - 31, 10, '#ffd23f'); else if (st.mode === 'onde') waveIcon(W / 2 - 148, H - 31, 10); else balloonIcon(W / 2 - 148, H - 33, 10);
   text(`Round ${st.round} · ${MODE_NAME[st.mode]}`, W / 2 + 14, H - 31, 19, '#fff7e8');
+  if (st.mode === 'unduetre' && st.phase === 'fight') { // the owl's mood, big: go, careful, freeze
+    const o = st.owl, [word, col] = o.look === 'away' ? ['VIA!', '#7ee07a'] : o.look === 'turn' ? ['UN, DUE, TRE…', '#ffd23f'] : ['FERMI!', '#ff5a4a'];
+    const pulse = o.look === 'watch' ? 1 + Math.sin(st.t * 12) * 0.04 : 1;
+    text(word, W / 2, 128, Math.round(44 * pulse), col, 'center', '#2b1a12');
+  }
+  const clock = roundClock(st.mode);
+  if (clock && st.mode !== 'castelli' && st.phase === 'fight') {
+    const left = Math.max(0, Math.ceil(clock - st.phaseT));
+    rrect(W / 2 - 60, 92, 120, 46, 14, 'rgba(48,24,12,.78)', left <= 10 ? '#ff7a5c' : '#ffd23f');
+    text(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, W / 2, 115, 30, left <= 10 ? '#ff7a5c' : '#fff7e8');
+  }
   if (st.mode === 'castelli' && st.phase === 'fight') { // the clock: castles are judged when it runs out
     const left = Math.max(0, Math.ceil(tune.castleTime - st.phaseT));
     rrect(W / 2 - 60, 92, 120, 46, 14, 'rgba(48,24,12,.78)', left <= 10 ? '#ff7a5c' : '#ffd23f');
@@ -219,6 +243,8 @@ function drawRoundButton(b: { x: number; y: number; r: number }, icon: 'pause' |
 }
 // ---- The studio audience (src/game/crowd.ts): it reacts to what happens in the arena --------
 const crowd = makeCrowd();
+/** The s a game's round lasts on the clock, or 0 for a game with no clock. */
+function roundClock(m: Mode): number { return m === 'castelli' ? tune.castleTime : m === 'lucciole' ? tune.flyTime : m === 'miele' ? tune.honeyTime : 0; }
 let heard = 0; // how many of sim's events the crowd has already reacted to
 function crowdDo(r: Reaction): void { if (react(crowd, r, sim.state.t, tune.crowdGap)) { crowdSfx(r); cheer(r, sim.state.t); } }
 const talk: Talk = { line: null, at: -1e9 }; // what the Gorgo is saying (src/game/commento.ts)
@@ -241,7 +267,7 @@ function listenCrowd(): void {
   }
   if (events.length > 500) { events.splice(0, events.length - 50); heard = events.length; } // never grows without end
   if (best) crowdDo(best);
-  else if (tension(crowd, sim.state, tune.castleTime, tune.crowdTension)) { crowdDo('tensione'); said ??= { key: 'tensione', who: '' }; }
+  else if (tension(crowd, sim.state, roundClock(sim.state.mode), tune.crowdTension)) { crowdDo('tensione'); said ??= { key: 'tensione', who: '' }; }
   if (said) gorgoSays(said.key, said.who);
 }
 let pauseSel = 0;
@@ -292,7 +318,7 @@ function launch(d: Door): void {
   if (d.kind === 'barca') { // the boat to the Foresta, the bridge back to the Isola
     const to: WorldId = sim.settings.world === 'isola' ? 'foresta' : 'isola';
     if (!worldOpen(to)) { sim.leaveHuts(); hubMsg = 'Vinci la Sfida dell\'Isola per aprire la Foresta!'; hubMsgT = 3; sfx('menu'); return; }
-    sim.settings.world = to; enterHub(); sfx('join', 0); return;
+    sim.settings.world = to; sim.pickBotChars(); enterHub(); sfx('join', 0); return;
   }
   playing = d; sim.settings.games = d.kind === 'sfida' ? 'alternati' : d.game!;
   sim.startMatch(); scene = 'play';
@@ -528,7 +554,7 @@ const scenes: Record<string, Scene> = {
         if (hit >= 0) { world.sel = hit; ok = true; }
       }
       if (!ok) return;
-      if (worldOpen(WORLDS[world.sel].id)) { sim.settings.world = WORLDS[world.sel].id as WorldId; sfx('join', 0); enterHub(); }
+      if (worldOpen(WORLDS[world.sel].id)) { sim.settings.world = WORLDS[world.sel].id as WorldId; sim.pickBotChars(); sfx('join', 0); enterHub(); }
       else { world.nope = sim.state.t; sfx('menu'); }
     },
     draw() {
@@ -668,7 +694,13 @@ const scenes: Record<string, Scene> = {
     update(dt) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
       const end = sim.updateRound(dt); listenCrowd();
-      if (end === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) { addCup(playing.id); unlockCast(wonWorlds()); } } // a cup when a person wins
+      if (end === 'match') { // a cup when a person wins; a Sfida won opens the next world and its people
+        scene = 'results';
+        if (playing && sim.state.players[sim.state.winner]?.ctrl) {
+          const was = wonWorlds().length; addCup(playing.id); unlockCast(wonWorlds());
+          if (wonWorlds().length > was) { hubMsg = playing.id === 'sfida' ? 'La Foresta è aperta! Prendi la barca.' : 'Gli abitanti della Foresta giocano ovunque!'; hubMsgT = 4; }
+        }
+      }
     },
     draw() {
       const st = sim.state;

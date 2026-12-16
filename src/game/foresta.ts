@@ -23,14 +23,16 @@ const toward = (p: Player, x: number, z: number, stop = 0.3): [number, number] =
 };
 
 // ---- Setting a round up ---------------------------------------------------------------------
-/** The owl's perch (on a stump at the back) and the start line across the front. */
-export const owlAt = (): { x: number; z: number } => ({ x: 0, z: -R() + 0.9 });
-export const startZ = (): number => R() - 1.6;
+/** The owl's perch: on a stump at the right-hand edge, in full view (the back of the arena is
+ *  under the scores). The race runs across the screen, from the left. */
+export const owlAt = (): { x: number; z: number } => ({ x: R() - 0.9, z: 0 });
+/** How far from the owl the start line is. */
+export const startDist = (): number => 2 * R() - 2.5;
 /** The start line is an arc round the owl, so every place on it is as far from it. A point on it,
  *  in line with (x, z) as seen from the owl. */
 export function startPoint(x: number, z: number): [number, number] {
-  const o = owlAt(), D = startZ() - o.z, a = Math.max(-0.3, Math.min(0.3, Math.atan2(x - o.x, z - o.z)));
-  return [o.x + Math.sin(a) * D, o.z + Math.cos(a) * D];
+  const o = owlAt(), D = startDist(), a = Math.max(-0.3, Math.min(0.3, Math.atan2(z - o.z, o.x - x)));
+  return [o.x - Math.cos(a) * D, o.z + Math.sin(a) * D];
 }
 
 /** Places everyone and sets the round's things up; returns the line shown at its start. */
@@ -41,7 +43,7 @@ export function startRound(c: Ctx): string {
   for (const p of st.players) { p.pts = 0; p.ptsAt = 0; }
   switch (st.mode) {
     case 'unduetre': // all on the start line facing the owl
-      st.players.forEach((p, k) => { const o = owlAt(), a = (k - 1.5) * 0.17; [p.x, p.z] = startPoint(o.x + Math.sin(a), o.z + Math.cos(a)); p.fx = 0; p.fz = -1; });
+      st.players.forEach((p, k) => { const o = owlAt(), a = (k - 1.5) * 0.17; [p.x, p.z] = startPoint(o.x - Math.cos(a), o.z + Math.sin(a)); p.fx = 1; p.fz = 0; });
       return 'UN, DUE, TRE… GUFO!';
     case 'lucciole':
       for (let k = 0; k < tune.flyCount; k++) spawnFly(c);

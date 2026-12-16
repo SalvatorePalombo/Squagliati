@@ -20,12 +20,12 @@ describe('the studio audience', () => {
     expect(react(c, 'risata', 11, GAP)).toBe(false);    // nothing smaller over the applause
     expect(react(c, 'risata', 10.7 + GAP, GAP)).toBe(true); // the gap is over
   });
-  it('goes "uuuh" once, in the last seconds of a Castelli round only', () => {
+  it('goes "uuuh" once, in the last seconds of a timed round', () => {
     const c = makeCrowd(), st = { mode: 'castelli', phase: 'fight', phaseT: 50, round: 1 } as State;
     expect(tension(c, st, 60, 5)).toBe(false);
     st.phaseT = 56; expect(tension(c, st, 60, 5)).toBe(true);
     st.phaseT = 57; expect(tension(c, st, 60, 5)).toBe(false); // once a round
     st.round = 2; st.phaseT = 56; expect(tension(c, st, 60, 5)).toBe(true);
-    expect(tension(makeCrowd(), { ...st, mode: 'onde' } as State, 60, 5)).toBe(false);
+    expect(tension(makeCrowd(), { ...st, mode: 'onde' } as State, 0, 5)).toBe(false); // no clock, no countdown
   });
 });

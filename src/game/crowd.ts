@@ -10,7 +10,9 @@ export const RANK: Record<Reaction, number> = { tensione: 0, risata: 1, ooh: 2, 
 export function reactionTo(e: GameEvent): Reaction | null {
   switch (e.type) {
     case 'sea': case 'swamped': case 'stomp': return 'risata'; // a splash or a squashing: laughter
-    case 'melted': case 'popped': case 'flown': return 'ooh';  // someone is out: a long "ooooh"
+    case 'caught': case 'sting': return 'risata';               // sent back to the start, stung by the bees
+    case 'bonk': return e.cone ? 'risata' : null;              // a pine cone on the head
+    case 'melted': case 'popped': case 'flown': case 'bonked': return 'ooh';  // someone is out: a long "ooooh"
     case 'roundWin': return 'applausi';
     case 'matchWin': return 'boato';
     default: return null;
@@ -28,9 +30,9 @@ export function react(c: Crowd, r: Reaction, now: number, gap: number): boolean 
   c.last = r; c.at = now; return true;
 }
 
-/** The "uuuh" of the last seconds of a timed round (only Castelli has a clock): once per round. */
+/** The "uuuh" of the last seconds of a timed round (roundTime 0: this game has no clock): once per round. */
 export function tension(c: Crowd, st: State, roundTime: number, lead: number): boolean {
-  if (st.mode !== 'castelli' || st.phase !== 'fight' || lead <= 0) return false;
+  if (roundTime <= 0 || st.phase !== 'fight' || lead <= 0) return false;
   if (st.phaseT < roundTime - lead || st.phaseT >= roundTime || c.tensed === st.round) return false;
   c.tensed = st.round; return true;
 }

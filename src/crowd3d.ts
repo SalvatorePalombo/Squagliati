@@ -64,6 +64,9 @@ export function buildCrowd(scene: THREE.Scene, place: (col: number, row: number)
   }
 }
 
+/** Lights the crowd: 1 by day, less at night (Lucciole). */
+export function crowdLight(k: number): void { for (const f of fans) f.s.material.color.setRGB(k, k, Math.min(1, k * 1.15)); }
+
 /** The crowd reacts: every spectator in a moment, each a little after the others. */
 export function cheer(r: Reaction, now: number): void { mood = { r, at: now }; }
 

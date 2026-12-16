@@ -12,7 +12,8 @@ import sentieroUrl from './models/sentiero';
 import { buildCast, type Act, type CharView } from './cast';
 import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
 import { MAX_DRIPS, settings } from './game/sim';
-import { buildCrowd, syncCrowd } from './crowd3d';
+import { buildCrowd, crowdLight, syncCrowd } from './crowd3d';
+import { buildForest } from './world-foresta';
 import tribuneUrl from './models/tribune';
 import type { CharKind, FxName, Player, State, WorldId } from './game/types';
 
@@ -42,7 +43,7 @@ const CAM = new THREE.Vector3(0, 15.2, 15.4);
 camera.position.copy(CAM); camera.lookAt(0, 0, -0.2);
 /** A close camera for the showcase scene (a check and a look at the cast; players never see it). */
 export function closeCamera(): void { CAM.set(0, 2.6, 6.4); camera.position.copy(CAM); camera.lookAt(0, 0.95, 0); }
-scene3.add(new THREE.HemisphereLight(0xfff6e6, 0xf6d49a, 1.35)); // warm bounce from the sand: a cyan one muddied the warm colours
+const hemi = new THREE.HemisphereLight(0xfff6e6, 0xf6d49a, 1.35); scene3.add(hemi); // warm bounce from the sand: a cyan one muddied the warm colours
 const sunLight = new THREE.DirectionalLight(0xffe6bd, 1.55); scene3.add(sunLight);
 const fill = new THREE.DirectionalLight(0xfff8f0, 0.9); fill.position.set(-6, 8, 14); scene3.add(fill); // soft front light: faces read from the camera
 
@@ -74,17 +75,17 @@ const paintVP = new THREE.Matrix4().multiplyMatrices(paintCam.projectionMatrix, 
 const paintTex = new THREE.TextureLoader().load(tribuneUrl); // a data: URL, loaded as a plain image
 paintTex.colorSpace = THREE.SRGBColorSpace;
 const seaMat = new THREE.ShaderMaterial({
-  uniforms: { map: { value: paintTex }, paintVP: { value: paintVP }, paint: { value: new THREE.Vector4(PAINT.cx - PAINT.X / PAINT.s, PAINT.cy - PAINT.Y / PAINT.s, PAINT.w, PAINT.h) }, scale: { value: PAINT.s } },
+  uniforms: { map: { value: paintTex }, paintVP: { value: paintVP }, paint: { value: new THREE.Vector4(PAINT.cx - PAINT.X / PAINT.s, PAINT.cy - PAINT.Y / PAINT.s, PAINT.w, PAINT.h) }, scale: { value: PAINT.s }, light: { value: new THREE.Color(1, 1, 1) } },
   vertexShader: `uniform mat4 paintVP; varying vec4 vPaint;
     void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPaint = paintVP * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `uniform sampler2D map; uniform vec4 paint; uniform float scale; varying vec4 vPaint;
+  fragmentShader: `uniform sampler2D map; uniform vec4 paint; uniform float scale; uniform vec3 light; varying vec4 vPaint;
     void main() {
       vec2 ndc = vPaint.xy / vPaint.w;
       vec2 scr = vec2((ndc.x * 0.5 + 0.5) * 1344.0, (0.5 - ndc.y * 0.5) * 756.0); // on a 16:9 screen
       vec2 px = paint.xy + scr / scale;                                          // in the painting
       vec2 uv = vec2(px.x / paint.z, 1.0 - px.y / paint.w);
       uv = abs(uv); uv = 1.0 - abs(1.0 - uv);                                     // mirrored past the edges
-      gl_FragColor = vec4(texture2D(map, clamp(uv, 0.001, 0.999)).rgb, 1.0);
+      gl_FragColor = vec4(texture2D(map, clamp(uv, 0.001, 0.999)).rgb * light, 1.0);
       #include <colorspace_fragment>
     }`,
 });
@@ -175,6 +176,11 @@ const islandSet = new THREE.Group();
 for (const o of scene3.children.slice(islandFrom)) if (!waves.includes(o as THREE.Mesh)) islandSet.add(o);
 scene3.add(islandSet);
 buildCrowd(scene3, paintPixel); // the studio audience on the painted stands
+/** The Foresta's arena, shown instead of the island in its games. */
+const syncForest = buildForest({
+  scene: scene3, std, spotTex, canvasTex, seaY: SEA_Y, lights: { hemi, sun: sunLight, fill }, island: islandSet, waves,
+  dim: k => { (seaMat.uniforms.light.value as THREE.Color).setRGB(k * 0.8 + 0.2 * k * k, k * 0.85 + 0.15 * k, Math.min(1, k * 0.7 + 0.35)); crowdLight(k); },
+});
 
 // ---- The Lungomare: the hub, seen from the side. The painted backdrop (Gemini) stands on a plane
 // facing a camera that looks down at the boardwalk without perspective, so the characters walking
@@ -772,6 +778,7 @@ export function render3d(st: State): void {
   syncCastles(st);
   syncWaves(st);
   syncCrowd(st.t);
+  syncForest(st);
   syncHub(st);
   syncStudio(st);
   updateFx(st);

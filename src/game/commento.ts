@@ -15,6 +15,14 @@ export const LINES: Record<string, { face: Face; rank: number; texts: string[] }
   palloncino: { face: 'furbo', rank: 0, texts: ['Il palloncino scoppierà. A chi? Hehehe…', 'Passatelo, se avete il coraggio!', 'Scommetto che scoppia in faccia al più lento!'] },
   castelli:   { face: 'furbo', rank: 0, texts: ['Costruite pure. Tanto ve li distruggono!', 'Squadre! Fate finta di andare d\'accordo!', 'Castelli di sabbia… come i vostri sogni!'] },
   onde:       { face: 'furbo', rank: 0, texts: ['Ho ordinato onde enormi. Buon bagno!', 'Chi sa nuotare? Nessuno? Perfetto!', 'Il mare ha fame stasera!'] },
+  pigne:      { face: 'furbo', rank: 0, texts: ['Piovono pigne! Ombrelli vietati!', 'Guardate in alto… o meglio, a terra!', 'Ho scosso gli alberi. Divertitevi!'] },
+  unduetre:   { face: 'furbo', rank: 0, texts: ['Un, due, tre… e chi si muove ricomincia!', 'Il gufo vede tutto. Anche voi.', 'Piano piano, lumache!'] },
+  lucciole:   { face: 'furbo', rank: 0, texts: ['Spengo il sole! Acchiappate le lucciole!', 'Barattoli pieni, cuori vuoti!', 'Di notte si ruba meglio, eh?'] },
+  miele:      { face: 'furbo', rank: 0, texts: ['Il miele è vostro… le api no!', 'Chi tiene il vaso viene punto. Bello!', 'Ronzii in arrivo!'] },
+  bonk:       { face: 'risucchio', rank: 1, texts: ['Pigna in testa a {chi}! Toc!', '{chi} colpito! Che mira, natura!', 'Bonk! {chi} vede le stelline!'] },
+  caught:     { face: 'furbo', rank: 1, texts: ['{chi} si è mosso! Tutto da capo!', 'Visto! {chi}, torna indietro!', '{chi}, il gufo non perdona!'] },
+  sting:      { face: 'risucchio', rank: 1, texts: ['Le api pungono {chi}! Ahia!', '{chi} punto sul sedere! Hahaha!', 'Bzzz! {chi} molla il miele!'] },
+  bonked:     { face: 'risucchio', rank: 2, texts: ['{chi} è fuori! Troppe pigne!', 'Addio {chi}, sepolto di pigne!'] },
   sea:        { face: 'risucchio', rank: 1, texts: ['{chi} affoga in diretta! Che ascolti!', 'Bagnetto per {chi}! Sapone incluso!', '{chi} in acqua… i pesci ringraziano!', 'Glu glu glu, {chi}!'] },
   swamped:    { face: 'risucchio', rank: 1, texts: ['{chi} spazzato via come una briciola!', 'L\'onda si mangia {chi}! Gnam!', '{chi}, il mare ti odia!'] },
   stomp:      { face: 'furbo', rank: 1, texts: ['{chi} spiaccicato come una frittella!', 'Calpestato! {chi}, rialzati… se puoi!', '{chi} fa da tappeto! Hahaha!'] },
@@ -31,6 +39,8 @@ export function lineKey(e: GameEvent): { key: string; who: number; team: boolean
   switch (e.type) {
     case 'round': return typeof e.mode === 'string' && e.mode in LINES ? { key: e.mode, who: -1, team: false } : null;
     case 'stomp': return { key: 'stomp', who: e.on as number, team: false };
+    case 'bonk': return e.cone ? { key: 'bonk', who: e.on as number, team: false } : null;
+    case 'caught': case 'sting': case 'bonked': return { key: e.type, who: e.p as number, team: false };
     case 'roundWin': return (e.p as number) >= 0 ? { key: 'roundWin', who: e.p as number, team: false } : { key: 'roundWin', who: e.team as number, team: true };
     case 'sea': case 'swamped': case 'melted': case 'popped': case 'flown': case 'matchWin': return { key: e.type, who: e.p as number, team: false };
     default: return null;

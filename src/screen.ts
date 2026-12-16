@@ -99,3 +99,22 @@ export function sun2d(x: number, y: number, r: number, heat: number): void {
   ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.4, 0.2, Math.PI - 0.2); ctx.strokeStyle = '#7a3b10'; ctx.lineWidth = 2; ctx.stroke();
   ctx.restore();
 }
+/** A glowing firefly, for the Lucciole HUD. */
+export function firefly2d(x: number, y: number, r: number): void {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2);
+  g.addColorStop(0, 'rgba(255,250,170,1)'); g.addColorStop(0.35, 'rgba(255,240,120,.8)'); g.addColorStop(1, 'rgba(255,240,120,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fffbd0'; ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, Math.PI * 2); ctx.fill();
+}
+/** A honey pot, for the Miele HUD. */
+export function honey2d(x: number, y: number, r: number): void {
+  ctx.fillStyle = '#e0a030'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.15, r, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#a0602a'; ctx.fillRect(x - r * 0.65, y - r * 1.05, r * 1.3, r * 0.4);
+  ctx.fillStyle = '#ffd46a'; ctx.beginPath(); ctx.ellipse(x - r * 0.35, y - r * 0.1, r * 0.22, r * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+}
+/** A leaf, for the Foresta's games. */
+export function leaf2d(x: number, y: number, r: number): void {
+  ctx.fillStyle = '#7ec84a'; ctx.beginPath(); ctx.moveTo(x - r * 1.2, y + r * 0.6);
+  ctx.quadraticCurveTo(x - r * 0.9, y - r * 1.1, x + r * 1.2, y - r * 0.7); ctx.quadraticCurveTo(x + r * 0.6, y + r * 0.9, x - r * 1.2, y + r * 0.6); ctx.fill();
+  ctx.strokeStyle = '#3f7a2a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - r * 1.1, y + r * 0.5); ctx.lineTo(x + r * 0.9, y - r * 0.5); ctx.stroke();
+}
