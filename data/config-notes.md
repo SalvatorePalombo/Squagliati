@@ -117,6 +117,34 @@
 - `hopHeight`: units each step lifts the character at full speed
 - `hopRate`: hops per second at full speed
 
+## Pioggia di pigne (Foresta)
+- `coneWarn`: s a cone's shadow shows before it lands
+- `coneEvery`, `coneEveryMin`, `coneRamp`: s between cones at the start, the shortest, and how much shorter per second of round
+- `coneRadius`: how far from where it lands a cone hits; `coneBigSize` times that for a big one
+- `coneAim`: chance a cone is aimed at someone (where they will be), not anywhere
+- `conePush`, `coneStun`: the knock and the daze of a hit (a hit costs a scoop, `hpPerScoop`)
+- `coneBigAfter`, `coneBigChance`: big cones only after this many s, with this chance each
+
+## Un, due, tre… Gufo! (Foresta)
+- `owlAwayMin`/`owlAwayMax`: s the owl looks away (anyone may move)
+- `owlTurn`: s it takes to turn round: the warning
+- `owlWatchMin`/`owlWatchMax`: s it watches; `owlGrace`: s at the start of a watch nobody is judged (reaction time)
+- `owlStill`: speed (units/s) above which one is seen moving and sent back to the start, dazed `owlCaughtStun` s
+- `owlSpeed`: everyone walks on tiptoe here, times `moveSpeed`, so the owl turns a few times before anyone arrives
+- `owlReach`: how near the owl one must get to win; `owlTime`: s before the nearest wins anyway
+
+## Lucciole (Foresta)
+- `flyCount`, `flyEvery`: fireflies about at most, and s between new ones
+- `flyReach`: how near one must get to catch one; `flySpeed`: how fast they drift
+- `flyTime`: s the round lasts: the fullest jar wins
+- `flyDrop`: share of the jar spilled by a shove or a fall in the stream; `flyFree`: s a spilled firefly cannot be caught (longer for who spilled it)
+
+## Miele e api (Foresta)
+- `honeyGoal`: s holding the honey to win; `honeyTime`: s after which the most wins
+- `honeySpeed`: the holder's speed, times `moveSpeed`
+- `swarmSpeed`: the bees' speed; `swarmReach`: how near they sting; `swarmWait`: s they hover after a sting or a new holder
+- `stingStun`: s a sting dazes; `honeyToss`: how fast the pot flies off; `honeyFree`: s before it can be picked up again
+
 ## Il Lungomare
 - `hubCountdown`: s everyone must stay inside the same hut before its game starts
 - `hubCharScale`: how much bigger the characters stand on the Lungomare, next to the huts' doors

@@ -4,6 +4,7 @@ import { tune } from '../config';
 import { CHARS, CHAR_NAME } from './palette';
 import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, waveHits, wavePace, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
 import { DOORS_OF, WALKS, doorAt, onWalk } from './hub';
+import * as foresta from './foresta';
 import type { Castle, CharKind, Wave, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
 
 export interface Hooks {
@@ -42,11 +43,18 @@ export const events: GameEvent[] = [];
 export let state: State;
 export let rng: () => number = makeRng(1);
 let seedNow = 1;
+/** What the Foresta's rules (./foresta.ts) get to work with. */
+const fctx: foresta.Ctx = {
+  get state() { return state; }, get settings() { return settings; }, get rng() { return rng; }, events,
+  sfx: (n, i) => hooks.sfx(n, i), kill: (p, why) => killPlayer(p, why),
+};
+const FOREST = new Set(['pigne', 'unduetre', 'lucciole', 'miele']);
+const inForest = (): boolean => FOREST.has(state.mode);
 
 /** A fresh state from the seed (the title's, or a new match's). */
 export function reset(seed: number = seedNow): void {
   seedNow = seed; rng = makeRng(seed);
-  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, castles: [], teams: [], winners: [], buckets: [], throws: [], bucketT: 0, waves: [], waveT: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8 };
+  state = { t: 0, score: 0, gained: '', phase: 'title', mode: 'ombra', balloon: null, balloonGap: 0, castles: [], teams: [], winners: [], buckets: [], throws: [], bucketT: 0, waves: [], waveT: 0, phaseT: 0, round: 0, players: [], shades: [], drips: [], msg: '', winner: -1, sunAng: -0.8, cones: [], coneT: 0, owl: { look: 'away', t: 0, watched: 0, caught: [] }, flies: [], flyT: 0, honey: null, swarm: null };
 }
 reset();
 
@@ -56,7 +64,7 @@ export function makePlayer(i: number): Player {
     i, ctrl: seats[i], char: chars[i], bot: seats[i] ? null : { t: rng() * 0.2, ix: 0, iz: 0, shove: false, aim: 0, tx: 0, tz: 0, shade: -1 },
     tag: seats[i] ? 'G' + (i + 1) : 'BOT', name: CHAR_NAME[chars[i]],
     x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, fx: -Math.cos(a), fz: -Math.sin(a),
-    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0, pound: false, inside: '',
+    hp: 0, hpMax: 0, alive: true, cool: 0, dash: 0, hitSet: null, stun: 0, squash: 0, sea: 0, inShade: false, dripT: 0, wins: 0, helped: false, outAt: 0, lift: 0, out: null, carry: 0, dig: 0, digOn: -1, air: 0, vy: 0, swept: 0, pound: false, inside: '', pts: 0, ptsAt: 0,
   };
 }
 /** The Lungomare: everyone on the boardwalk in front of the challenge's hut, facing the camera. */
@@ -123,6 +131,13 @@ export function newRound(): void {
   state.drips.length = 0;
   state.balloon = null;
   state.castles = []; state.teams = []; state.buckets = []; state.throws = []; state.waves = [];
+  state.cones = []; state.flies = []; state.honey = null; state.swarm = null;
+  if (inForest()) {
+    state.shades = [];
+    state.msg = foresta.startRound(fctx);
+    events.push({ type: 'round', n: state.round, mode: state.mode });
+    return;
+  }
   if (state.mode === 'onde') {
     state.shades = []; state.waveT = tune.waveFirst;
     state.msg = 'SALTA LE ONDE!';
@@ -208,6 +223,7 @@ function botThink(p: Player): void {
   const b = p.bot!, R = tune.arenaRadius, lvl = BOT_LEVEL[settings.bots];
   if (state.phase === 'hub') { botHub(p); return; }
   if (state.mode === 'onde') { botWaves(p); return; } // a jump needs timing to the frame
+  if (inForest()) { foresta.botStep(fctx, p); return; }
   b.t -= STEP; if (b.t > 0) return; b.t = tune.botThink * lvl.think * (0.8 + rng() * 0.4);
   if (state.mode === 'palloncino') { botBalloon(p); return; }
   if (state.mode === 'castelli') { botCastle(p); return; }
@@ -400,7 +416,8 @@ function updatePlayers(dt: number, frozen: boolean): void {
       p.sea -= dt;
       if (p.sea <= 0) {
         const r = Math.hypot(p.x, p.z) || 1; p.x = p.x / r * (R - 1.4); p.z = p.z / r * (R - 1.4); p.vx = p.vz = 0; p.squash = 0.4;
-        if (p.hp <= 0) killPlayer(p, state.mode === 'onde' ? 'washed' : 'melted');
+        const back = foresta.respawnAt(fctx, p); if (back) [p.x, p.z] = back;
+        if (p.hp <= 0) killPlayer(p, state.mode === 'onde' ? 'washed' : state.mode === 'pigne' ? 'bonked' : 'melted');
       }
       continue;
     }
@@ -435,7 +452,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       hooks.sfx('shove'); hooks.fx('shove', p); events.push({ type: 'shove', p: p.i });
     } else {
       const holds = state.balloon !== null && state.balloon.holder === p.i;
-      const spd = tune.moveSpeed * (state.mode === 'palloncino' ? (p.helped ? tune.trailingSpeed : 1) * (holds ? tune.holderSpeed : 1) : 1) * (p.carry > 0 ? tune.carrySpeed : 1);
+      const spd = tune.moveSpeed * foresta.speedOf(fctx, p) * (state.mode === 'palloncino' ? (p.helped ? tune.trailingSpeed : 1) * (holds ? tune.holderSpeed : 1) : 1) * (p.carry > 0 ? tune.carrySpeed : 1);
       const tx = ix * spd, tz = iz * spd;
       let dx = tx - p.vx, dz = tz - p.vz; const dl = Math.hypot(dx, dz), mx = tune.accel * dt;
       if (dl > mx) { dx *= mx / dl; dz *= mx / dl; }
@@ -452,6 +469,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       S.hitSet!.add(T.i); dropBucket(T); T.dig = 0; T.digOn = -1; T.vx = nx * tune.shoveForce; T.vz = nz * tune.shoveForce; T.stun = tune.stunTime; T.squash = 0.45;
       S.vx *= 0.25; S.vz *= 0.25; S.dash = 0; state.hitstop = tune.hitStop;
       hooks.sfx('hit'); hooks.fx('hit', S, T); events.push({ type: 'hit', by: S.i, on: T.i });
+      if (inForest()) foresta.shoved(fctx, S, T);
       const bl = state.balloon;
       if (state.mode === 'palloncino' && bl && bl.holder === S.i && !(T.i === bl.lastFrom && bl.immune > 0)) passBalloon(S, T);
       return true;
@@ -495,6 +513,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       }
       if (p.carry > 0) { p.carry = 0; events.push({ type: 'bucketLost', p: p.i }); } p.dig = 0; p.swept = 0; p.air = 0; p.vy = 0;
       p.sea = tune.seaRespawn; if (state.mode === 'ombra') p.hp -= tune.seaPenalty; if (state.mode === 'onde') p.hp -= tune.hpPerScoop; p.vx = p.vz = 0; p.dash = 0; p.stun = 0;
+      if (inForest()) foresta.fellIn(fctx, p);
       hooks.sfx('splash'); events.push({ type: 'sea', p: p.i });
       hooks.splash(p);
     }
@@ -748,6 +767,13 @@ export function updateRound(dt: number): MatchEnd {
         const t = castleWinner(state.castles), team = ps.filter(p => state.teams[p.i] === t).map(p => p.i);
         endRound(team[0], team);
       }
+      return null;
+    }
+    if (inForest()) {
+      updatePlayers(dt, false);
+      const w = foresta.step(fctx, dt);
+      if (w >= 0) endRound(w);
+      else if (ps.every(p => !p.alive)) endRound(roundWinner([], before) ?? -1); // the last ones out together: the healthier
       return null;
     }
     if (state.mode === 'onde') { updateWaves(dt); updatePlayers(dt, false); }

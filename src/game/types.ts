@@ -56,9 +56,12 @@ export interface Player {
   pound: boolean;
   /** On the Lungomare: the id of the hut they went into ('' = out on the boardwalk). */
   inside: string;
+  /** Lucciole: fireflies in the jar; Miele: seconds holding the honey. ptsAt: when they last
+   *  reached their count (an earlier one wins a tie). */
+  pts: number; ptsAt: number;
 }
 
-export type OutReason = 'melted' | 'popped' | 'flown' | 'washed';
+export type OutReason = 'melted' | 'popped' | 'flown' | 'washed' | 'bonked';
 
 /** What every shade has once its shape is worked out: centre, radii, and where it will be. */
 interface ShadeShape { cx: number; cz: number; rx: number; rz: number; px: number; pz: number }
@@ -90,6 +93,18 @@ export interface Castle { x: number; z: number; lvl: number; at: number }
 export interface Bucket { x: number; z: number; v: number }
 /** A bucket in the air, thrown by `by` along (dx, dz); t runs 0..1 over the flight. */
 export interface Throw { by: number; v: number; x0: number; z0: number; dx: number; dz: number; t: number; x: number; z: number }
+
+/** Pioggia di pigne: a pine cone falling on (x, z); its shadow warns for `warn` s, t counts up. */
+export interface Cone { x: number; z: number; t: number; warn: number; big: boolean }
+/** Un, due, tre… Gufo!: where the owl looks. 'away' anyone may move; 'turn' it is turning
+ *  round (a warning); 'watch' whoever moves is sent back. t counts down to the next. */
+export interface Owl { look: 'away' | 'turn' | 'watch'; t: number; watched: number; /** Sent back during this watch: once each. */ caught: number[] }
+/** Lucciole: a firefly drifting over the grass; it cannot be caught before `free` reaches 0
+ *  (just dropped), nor by `from` for a little longer. */
+export interface Fly { x: number; z: number; vx: number; vz: number; ph: number; free: number; from: number }
+/** Miele e api: the honey pot (held, or lying on the grass and sliding to a stop) and the swarm. */
+export interface Honey { holder: number; x: number; z: number; vx: number; vz: number; free: number }
+export interface Swarm { x: number; z: number; wait: number }
 
 export interface Balloon {
   holder: number;
@@ -134,6 +149,12 @@ export interface State {
   drips: Drip[];
   msg: string;
   winner: number;
+  /** The Foresta's minigames: falling cones and s to the next; the owl; the fireflies and s to
+   *  the next; the honey and its swarm. */
+  cones: Cone[]; coneT: number;
+  owl: Owl;
+  flies: Fly[]; flyT: number;
+  honey: Honey | null; swarm: Swarm | null;
   /** The sun's sweep across the sky, radians. */
   sunAng: number;
   /** Time left in the freeze after a landed shove, s. */
@@ -144,7 +165,8 @@ export interface State {
 
 export interface GameEvent { type: string; [k: string]: unknown }
 
-export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw' | 'jump' | 'wave' | 'slam';
+export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go' | 'pass' | 'pop' | 'tick' | 'flown' | 'menu' | 'pour' | 'dig' | 'throw' | 'jump' | 'wave' | 'slam'
+  | 'cone' | 'whistle' | 'firefly' | 'buzz' | 'sting';
 /** Moments the view and sound dress up: a shove's dash, a landed hit, a gelato melted away. */
 export type FxName = 'shove' | 'hit' | 'melted' | 'pop' | 'pass' | 'pour' | 'dig' | 'drop' | 'slam';
 
