@@ -9,7 +9,10 @@ export interface Input { x: number; z: number; shove: boolean; aim?: number | nu
 export interface Bot { t: number; ix: number; iz: number; shove: boolean; aim: number; tx: number; tz: number; shade: number }
 
 /** The cast: every seat picks one; bots get one at random. */
-export type CharKind = 'gelato' | 'granchio' | 'pinguino' | 'cocco' | 'paperella' | 'polpo' | 'coccodrillo';
+export type CharKind = 'gelato' | 'granchio' | 'pinguino' | 'cocco' | 'paperella' | 'polpo' | 'coccodrillo'
+  | 'riccio' | 'gufo' | 'scoiattolo' | 'volpe' | 'rana' | 'lumaca';
+/** The worlds that can be played (src/game/mondi.ts has them all, open or not). */
+export type WorldId = 'isola' | 'foresta';
 
 export interface Player {
   i: number;
@@ -73,7 +76,8 @@ export type Shade = Cloud | Umbrella;
 export interface Drip { x: number; z: number; r: number; c: number; t: number }
 
 /** Which minigame a round plays. */
-export type Mode = 'ombra' | 'palloncino' | 'castelli' | 'onde';
+export type Mode = 'ombra' | 'palloncino' | 'castelli' | 'onde' // the Isola
+  | 'pigne' | 'unduetre' | 'lucciole' | 'miele';                     // the Foresta
 
 /** Onde: a wave crossing the island along (cos ang, sin ang). s is its front, measured along
  *  that line from the middle; a low one spans everything and is jumped, a high one covers the
@@ -145,6 +149,7 @@ export type SfxName = 'join' | 'shove' | 'hit' | 'splash' | 'melt' | 'win' | 'go
 export type FxName = 'shove' | 'hit' | 'melted' | 'pop' | 'pass' | 'pour' | 'dig' | 'drop' | 'slam';
 
 /** What the options menu sets. */
-export type Games = 'alternati' | 'ombra' | 'palloncino' | 'castelli' | 'onde';
+export type Games = 'alternati' | Mode;
 export type BotLevel = 'facili' | 'normali' | 'tosti';
-export interface Settings { wins: number; games: Games; bots: BotLevel; volume: number }
+/** world: where the match is played; its minigames take turns when games is 'alternati'. */
+export interface Settings { wins: number; games: Games; bots: BotLevel; volume: number; world: WorldId }

@@ -8,12 +8,13 @@ import { PCOL, PDARK, TCOL } from './game/palette';
 import { BACKDROP, PX } from './game/hub';
 import lungomareUrl from './models/lungomare';
 import davantiUrl from './models/lungomare-davanti';
+import sentieroUrl from './models/sentiero';
 import { buildCast, type Act, type CharView } from './cast';
 import { STUDIO, buildStudio, makeStudioCamera, sizeStudioCamera } from './studio';
-import { MAX_DRIPS } from './game/sim';
+import { MAX_DRIPS, settings } from './game/sim';
 import { buildCrowd, syncCrowd } from './crowd3d';
 import tribuneUrl from './models/tribune';
-import type { CharKind, FxName, Player, State } from './game/types';
+import type { CharKind, FxName, Player, State, WorldId } from './game/types';
 
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap
 // The look follows the key art: a toy island of warm yellow sand with a thick rounded edge,
@@ -239,9 +240,20 @@ function syncStudio(st: State): void {
 const activeCam = (): THREE.Camera => (studioOn ? studioCam : hubOn ? hubCam : camera);
 /** Where the hub camera should look: the people's middle, eased (main.ts sets it each frame). */
 export const hubFocus = { x: 0 };
+/** Each world's path: the Isola's Lungomare, the Foresta's path through the wood (its railing
+ *  in front only on the Lungomare). */
+const sentieroTex = new THREE.TextureLoader().load(sentieroUrl);
+sentieroTex.colorSpace = THREE.SRGBColorSpace;
+const hubPaintings: Record<WorldId, THREE.Texture> = { isola: backdropTex, foresta: sentieroTex };
+let hubWorld: WorldId = 'isola';
 function syncHub(st: State): void {
   hubOn = st.phase === 'hub';
   if (!hubOn) return;
+  if (settings.world !== hubWorld) {
+    hubWorld = settings.world;
+    (backdrop.material as THREE.MeshBasicMaterial).map = hubPaintings[hubWorld]; (backdrop.material as THREE.MeshBasicMaterial).needsUpdate = true;
+    front.visible = hubWorld === 'isola';
+  }
   sizeHubCam();
   aimHub(hubView.x + (hubFocus.x - hubView.x) * 0.08);
   // everything the characters are made of, and their effects, on the hub camera's layer too

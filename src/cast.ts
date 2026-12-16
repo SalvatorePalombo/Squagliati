@@ -8,6 +8,7 @@ import coccodrilloData from './models/coccodrillo-hd';
 import pinguinoData from './models/pinguino-hd';
 import { PCOL, PDARK } from './game/palette';
 import type { CharKind } from './game/types';
+import { FOREST_BUILD } from './cast-foresta';
 
 export interface CharView {
   kind: CharKind;
@@ -26,19 +27,19 @@ export type Act = 'walk' | 'shove' | 'win' | 'stun' | 'carry' | 'dig' | 'down' |
 export interface Pose { t: number; dt: number; phase: number; run: number; act: Act }
 
 /** A joint: a group at the shoulder or hip that its limb hangs from. */
-function joint(parent: THREE.Object3D, x: number, y: number, z: number): THREE.Group {
+export function joint(parent: THREE.Object3D, x: number, y: number, z: number): THREE.Group {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g;
 }
 /** Eases a joint's rotation toward the target, so a change of pose never snaps. */
-function ease(o: THREE.Object3D, rx: number, rz: number, k: number, ry?: number): void {
+export function ease(o: THREE.Object3D, rx: number, rz: number, k: number, ry?: number): void {
   o.rotation.x += (rx - o.rotation.x) * k; o.rotation.z += (rz - o.rotation.z) * k;
   if (ry !== undefined) o.rotation.y += (ry - o.rotation.y) * k;
 }
-const easeK = (p: Pose): number => 1 - Math.exp(-p.dt * 16);
+export const easeK = (p: Pose): number => 1 - Math.exp(-p.dt * 16);
 /** An arm's rotation [x, z] for the pose. sx is the side (+1 its left, -1 its right). A hanging
  *  limb (flipper, wing) points down from the joint; a raised one (the crab's claws) points up:
  *  they swing outward and forward with opposite signs. amp scales the big gestures. */
-function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] {
+export function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] {
   const o = hang ? sx : -sx, f = hang ? -1 : 1, t = p.t, side = sx > 0 ? 0 : Math.PI;
   switch (p.act) {
     case 'shove': return [f * 1.15, -o * 0.15];
@@ -55,7 +56,7 @@ function armPose(p: Pose, sx: number, hang: boolean, amp = 1): [number, number] 
   }
 }
 /** A leg's swing about its hip: alternating steps while it runs, still otherwise. */
-function legSwing(p: Pose, offset: number): number {
+export function legSwing(p: Pose, offset: number): number {
   if (p.act === 'stun') return 0.35 * Math.sin(p.t * 22 + offset);
   if (p.act === 'win') return 0.3 * Math.sin(p.t * 16 + offset);
   if (p.act === 'jump') return 0.35 * Math.sin(offset);
@@ -63,15 +64,15 @@ function legSwing(p: Pose, offset: number): number {
 }
 
 // a soft vinyl-toy look: a little shine, no metal
-const lam = (c: number, rough = 0.55): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0 });
-const WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const BLACK = new THREE.MeshBasicMaterial({ color: 0x2b1a12 });
-function add(root: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, s?: [number, number, number]): THREE.Mesh {
+export const lam = (c: number, rough = 0.55): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0 });
+export const WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+export const BLACK = new THREE.MeshBasicMaterial({ color: 0x2b1a12 });
+export function add(root: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, s?: [number, number, number]): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); root.add(m); return m;
 }
-const sphere = (r: number, seg = 14): THREE.SphereGeometry => new THREE.SphereGeometry(r, seg, Math.max(6, Math.round(seg * 0.7)));
+export const sphere = (r: number, seg = 14): THREE.SphereGeometry => new THREE.SphereGeometry(r, seg, Math.max(6, Math.round(seg * 0.7)));
 /** Two eyes with pupils, looking forward. */
-function eyes(root: THREE.Object3D, y: number, z: number, spread: number, r: number): void {
+export function eyes(root: THREE.Object3D, y: number, z: number, spread: number, r: number): void {
   for (const sx of [-1, 1]) {
     add(root, sphere(r, 10), WHITE, sx * spread, y, z);
     add(root, sphere(r * 0.5, 8), BLACK, sx * spread, y + r * 0.1, z + r * 0.7);
@@ -389,7 +390,7 @@ function vivid(src: THREE.Texture, sat: number, val: number): THREE.Texture {
 const coccodrillo = (): CharView => modelChar('coccodrillo', coccodrilloData, 1.126, 1.6, t => vivid(t, 1.3, 1.08), COCCODRILLO_RIG);
 const pinguino = (): CharView => modelChar('pinguino', pinguinoData, 1.075, 1.35, t => vivid(t, 1.2, 1.05), PINGUINO_RIG);
 
-const BUILD: Record<CharKind, (seat: number) => CharView> = { gelato, granchio, coccodrillo, pinguino, cocco, paperella, polpo };
+const BUILD: Record<CharKind, (seat: number) => CharView> = { gelato, granchio, coccodrillo, pinguino, cocco, paperella, polpo, ...FOREST_BUILD };
 /** One of every character for a seat; the seat shows the one its player picked. */
 export function buildCast(seat: number): Record<CharKind, CharView> {
   const out = {} as Record<CharKind, CharView>;

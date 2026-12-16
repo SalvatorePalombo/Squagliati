@@ -8,20 +8,20 @@ const CUES = [...INTRO_CUES].sort((x, y) => x.at - y.at);
 import { loadFonts } from './fonts';
 import { clock, install, manual, params, seedFrom } from './hook';
 import { KEYSETS, TOUCH, endStep, humanInput, pads, pollPads, pressed, tap, touch, uiButtons, down, hit } from './input';
-import { H, TITLE_FONT, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
-import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
-import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
+import { FONT, H, TITLE_FONT, W, arrow2d, balloonIcon, bucketIcon, cup2d, waveIcon, ctx, fit, rrect, star2d, sun2d, text, toggleFullscreen } from './screen';
+import { backdropScale, backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRenderer, splashAt, toScreen } from './world';
+import { DOORS_OF, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
 import { PEDESTALS_PX, SIGN_PX, pixelScale, pixelToScreen } from './studio';
 import { WORLDS, stepWorld } from './game/mondi';
 import palleUrl from './models/palle';
-import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
+import { CHARS, PCSS, TCSS, TNAME, unlockCast } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
 import { RANK, makeCrowd, react, reactionTo, tension, type Reaction } from './game/crowd';
 import { cheer } from './crowd3d';
 import { LINES, lineFor, lineKey, mayTalk, type Talk } from './game/commento';
 import { drawGorgoTalk } from './gorgo2d';
-import type { BotLevel, Ctrl, Games } from './game/types';
+import type { BotLevel, Ctrl, Games, Mode, WorldId } from './game/types';
 
 const TITLE = 'SQUAGLIATELA!';
 /** The controls in one line, for the title's bottom strip. */
@@ -35,7 +35,7 @@ const CONTROLS = [
 ];
 
 // ---- Options: kept in this browser only ------------------------------------------------------
-const GAMES: Games[] = ['alternati', 'ombra', 'palloncino', 'castelli', 'onde'];
+const GAMES: Games[] = ['alternati', 'ombra', 'palloncino', 'castelli', 'onde', 'pigne', 'unduetre', 'lucciole', 'miele'];
 const BOTS: BotLevel[] = ['facili', 'normali', 'tosti'];
 const BOTS_NAME: Record<BotLevel, string> = { facili: 'Facili', normali: 'Normali', tosti: 'Tosti' };
 const SAVE_KEY = 'squagliati.settings'; // keeps the old name: players keep their saved options
@@ -94,7 +94,7 @@ function drawCastleLabels(): void {
     text(`${c.lvl}`, sx, sy + 12, 22, TCSS[i]);
   });
 }
-const MODE_NAME = { ombra: 'Ombra contesa', palloncino: 'Palloncino', castelli: 'Castelli di sabbia', onde: 'Onde' } as const;
+const MODE_NAME: Record<Mode, string> = { ombra: 'Ombra contesa', palloncino: 'Palloncino', castelli: 'Castelli di sabbia', onde: 'Onde', pigne: 'Pioggia di pigne', unduetre: 'Un, due, tre… Gufo!', lucciole: 'Lucciole', miele: 'Miele e api' };
 /** The Gorgo's portrait and bubble, under the scores on the left. */
 function drawGorgo(): void {
   const k = Math.min(1, W / 1240);
@@ -267,6 +267,19 @@ const CUPS_KEY = 'squagliati.coppe'; // keeps the old name: players keep their c
 let cups: Record<string, number> = {};
 try { cups = JSON.parse(localStorage.getItem(CUPS_KEY) || '{}') || {}; } catch { cups = {}; }
 function addCup(id: string): void { cups[id] = (cups[id] ?? 0) + 1; try { localStorage.setItem(CUPS_KEY, JSON.stringify(cups)); } catch { /* not kept */ } }
+/** The doors of the world being played. */
+const doors = (): Door[] => DOORS_OF[sim.settings.world];
+/** The worlds won (their Sfida won by a person): the next world opens, and the won world's
+ *  inhabitants become playable everywhere. ?sblocca=1 opens everything, for trying it out. */
+function wonWorlds(): WorldId[] {
+  if (params.get('sblocca')) return ['isola', 'foresta'];
+  const w: WorldId[] = [];
+  if ((cups['sfida'] ?? 0) > 0) w.push('isola');
+  if ((cups['sfida-foresta'] ?? 0) > 0) w.push('foresta');
+  return w;
+}
+/** Whether a world can be entered: the Isola always, every other once the one before is won. */
+function worldOpen(id: string): boolean { return id === 'isola' || (id === 'foresta' && wonWorlds().includes('isola')); }
 /** The hut that started the match in play, so the cup goes to it. */
 let playing: Door | null = null;
 let hubT = -1, hubDoor = '', hubMsg = '', hubMsgT = 0, optFrom = 'title';
@@ -276,7 +289,11 @@ function enterHub(): void { sim.startHub(); hubT = -1; hubDoor = ''; scene = 'hu
 function launch(d: Door): void {
   hubT = -1; hubDoor = '';
   if (d.kind === 'opzioni') { sim.leaveHuts(); optFrom = 'hub'; optSel = 0; scene = 'options'; sfx('menu'); return; }
-  if (d.kind === 'barca') { sim.leaveHuts(); hubMsg = 'La Foresta arriva presto!'; hubMsgT = 2.5; sfx('menu'); return; }
+  if (d.kind === 'barca') { // the boat to the Foresta, the bridge back to the Isola
+    const to: WorldId = sim.settings.world === 'isola' ? 'foresta' : 'isola';
+    if (!worldOpen(to)) { sim.leaveHuts(); hubMsg = 'Vinci la Sfida dell\'Isola per aprire la Foresta!'; hubMsgT = 3; sfx('menu'); return; }
+    sim.settings.world = to; enterHub(); sfx('join', 0); return;
+  }
   playing = d; sim.settings.games = d.kind === 'sfida' ? 'alternati' : d.game!;
   sim.startMatch(); scene = 'play';
 }
@@ -321,10 +338,10 @@ function drawGlobe(k: number, t: number, on: boolean): void {
   const wd = WORLDS[k], g = globeAt(k), bob = on ? -Math.abs(Math.sin(t * 4)) * g.h * 0.05 : 0;
   ctx.save();
   if (on) { ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = g.r * 0.9; }
-  if (!wd.open) ctx.filter = 'brightness(0.68) saturate(0.6)';
+  if (!worldOpen(wd.id)) ctx.filter = 'brightness(0.68) saturate(0.6)';
   if (globes.complete && globes.naturalWidth) ctx.drawImage(globes, k * GLOBE_CELL.step, 0, GLOBE_CELL.w, GLOBE_CELL.h, g.x - g.w / 2, g.foot - g.h + bob, g.w, g.h);
   ctx.restore();
-  if (!wd.open) { // a little padlock on the glass
+  if (!worldOpen(wd.id)) { // a little padlock on the glass
     const lx = g.x, ly = g.y + bob + g.r * 0.1, u = g.r * 0.22;
     ctx.lineWidth = u * 0.35; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(lx, ly - u * 0.4, u * 0.55, Math.PI, 0); ctx.stroke();
     rrect(lx - u * 0.85, ly - u * 0.4, u * 1.7, u * 1.3, u * 0.25, '#ffd23f', '#7a4a10');
@@ -511,7 +528,7 @@ const scenes: Record<string, Scene> = {
         if (hit >= 0) { world.sel = hit; ok = true; }
       }
       if (!ok) return;
-      if (WORLDS[world.sel].open) { sfx('join', 0); enterHub(); }
+      if (worldOpen(WORLDS[world.sel].id)) { sim.settings.world = WORLDS[world.sel].id as WorldId; sfx('join', 0); enterHub(); }
       else { world.nope = sim.state.t; sfx('menu'); }
     },
     draw() {
@@ -522,7 +539,7 @@ const scenes: Record<string, Scene> = {
       { const [lx, ly] = pixelToScreen(SIGN_PX.col, SIGN_PX.row, W, H), room = SIGN_PX.w * pixelScale(H) * 0.9;
         ctx.font = `100px ${TITLE_FONT}`; const size = Math.min(48, Math.floor(100 * room / ctx.measureText('Scegli il mondo').width));
         text('Scegli il mondo', lx, ly - size * 0.35, size, '#e0507a', 'center', '#3a1d55');
-        text(w.open ? w.name : `${w.name} · presto!`, lx, ly + size * 0.75, Math.max(14, Math.round(size * 0.5)), '#6a3a7a'); }
+        text(worldOpen(w.id) ? w.name : w.id === 'foresta' ? `${w.name} · vinci la Sfida dell'Isola` : `${w.name} · presto!`, lx, ly + size * 0.75, Math.max(14, Math.round(size * 0.5)), '#6a3a7a'); }
       WORLDS.forEach((wd, k) => drawGlobe(k, t, k === world.sel));
       if (t - world.nope < 1.2) { // a closed world: "Presto!" over its globe
         const g = globeAt(world.sel), a = Math.min(1, (1.2 - (t - world.nope)) * 3);
@@ -585,7 +602,7 @@ const scenes: Record<string, Scene> = {
       if (pressed('Escape')) { toTitle(); sfx('menu'); return; }
       sim.updateHub(dt);
       hubMsgT = Math.max(0, hubMsgT - dt);
-      const hs = humans(), d = consensus(ISOLA_DOORS, hs.map(p => p.inside));
+      const hs = humans(), d = consensus(doors(), hs.map(p => p.inside));
       const out = hs.filter(p => !p.inside); // the camera follows whoever is still choosing
       hubFocus.x = (out.length ? out : hs).reduce((a, p) => a + p.x, 0) / Math.max(1, (out.length ? out : hs).length);
       if (!d) { hubT = -1; hubDoor = ''; }
@@ -600,7 +617,7 @@ const scenes: Record<string, Scene> = {
       const st = sim.state;
       render3d(st); ctx.clearRect(0, 0, W, H);
       const hs = humans(), inside = headcount(hs.map(p => p.inside));
-      for (const d of ISOLA_DOORS) {
+      for (const d of doors()) {
         // (each hut's icon is painted on its plaque in the backdrop: the names show when someone comes near)
         // who is inside: their tags on the door; the cups won here under it
         const [dx, dy] = backdropToScreen(d.col, d.foot - 45);
@@ -615,7 +632,7 @@ const scenes: Record<string, Scene> = {
       }
       drawLabels();
       // a door someone stands at: its name big over the hut, and what one does there
-      const near = new Set(hs.filter(p => !p.inside).map(p => doorAt(ISOLA_DOORS, p.x)).filter((d): d is Door => !!d));
+      const near = new Set(hs.filter(p => !p.inside).map(p => doorAt(doors(), p.x)).filter((d): d is Door => !!d));
       for (const d of near) {
         const [sx, sy] = backdropToScreen(d.col, d.kind === 'sfida' ? 215 : d.kind === 'barca' ? 330 : 250);
         text(d.label.toUpperCase(), sx, sy, 38, d.color, 'center', '#3a1d08');
@@ -624,17 +641,22 @@ const scenes: Record<string, Scene> = {
       // a hint over whoever stands at a door
       for (const p of hs) {
         if (p.inside) continue;
-        const d = doorAt(ISOLA_DOORS, p.x);
+        const d = doorAt(doors(), p.x);
         if (!d) continue;
         const [sx, sy] = toScreen(colToX(d.col), 0, p.z);
         text(TOUCH ? 'tocca per entrare' : `${p.ctrl === 'k1' ? 'Invio' : p.ctrl === 'k0' ? 'Spazio' : 'A'}: entra`, sx, sy + 22, 15, '#fff7e8', 'center', 'rgba(40,20,10,.85)');
       }
+      for (const d of doors()) if (d.sign) { // blank painted signs (the Foresta's): a word on each
+        const [px, py] = backdropToScreen(d.plaque[0], d.plaque[1]), room = d.sign.w * 0.82 * backdropScale();
+        ctx.font = `100px ${TITLE_FONT}`; const size = Math.max(9, Math.min(26, Math.floor(100 * room / ctx.measureText(d.sign.text).width)));
+        text(d.sign.text, px, py + size * 0.08, size, '#5a3412');
+      }
       rrect(W / 2 - 280, 12, 560, 66, 18, 'rgba(48,24,12,.78)', '#ffd23f');
-      text('Il Lungomare', W / 2, 38, 34, '#ffd23f');
-      text(hs.length > 1 ? 'Entrate tutti nella stessa cabina per scegliere il gioco' : 'Entra in una cabina per scegliere il gioco', W / 2, 62, 17, '#fff7e8');
-      const d = ISOLA_DOORS.find(q => q.id === hubDoor);
+      text(sim.settings.world === 'foresta' ? 'Il Sentiero del bosco' : 'Il Lungomare', W / 2, 38, 34, '#ffd23f');
+      text(hs.length > 1 ? `Entrate tutti nella stessa ${sim.settings.world === 'foresta' ? 'casetta' : 'cabina'} per scegliere il gioco` : `Entra in una ${sim.settings.world === 'foresta' ? 'casetta' : 'cabina'} per scegliere il gioco`, W / 2, 62, 17, '#fff7e8');
+      const d = doors().find(q => q.id === hubDoor);
       if (d && hubT > 0) {
-        const what = d.kind === 'sfida' ? "Sfida dell'Isola: tutti e quattro i giochi" : d.kind === 'opzioni' ? 'Si aprono le opzioni' : d.kind === 'barca' ? 'Si sale in barca' : `Si gioca a ${d.label}`;
+        const what = d.kind === 'sfida' ? `${d.label}: tutti e quattro i giochi` : d.kind === 'opzioni' ? 'Si aprono le opzioni' : d.kind === 'barca' ? (sim.settings.world === 'isola' ? 'Si sale in barca' : 'Si passa il ponte') : `Si gioca a ${d.label}`;
         bigMsg(`${Math.ceil(hubT)}`, d.color, what);
       }
       if (hubMsgT > 0) bigMsg(hubMsg, '#ffe9a8');
@@ -646,7 +668,7 @@ const scenes: Record<string, Scene> = {
     update(dt) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
       const end = sim.updateRound(dt); listenCrowd();
-      if (end === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) addCup(playing.id); } // a cup when a person wins
+      if (end === 'match') { scene = 'results'; if (playing && sim.state.players[sim.state.winner]?.ctrl) { addCup(playing.id); unlockCast(wonWorlds()); } } // a cup when a person wins
     },
     draw() {
       const st = sim.state;
@@ -745,7 +767,7 @@ install({
 });
 addEventListener('pointerup', () => startAudio());
 
-loadSettings(); setVolume(sim.settings.volume);
+loadSettings(); setVolume(sim.settings.volume); unlockCast(wonWorlds());
 void loadFonts().then(() => { if (scene) drawFrame(); });
 const onResize = (): void => { fit(sizeRenderer); if (scene) drawFrame(); };
 addEventListener('resize', onResize); onResize();

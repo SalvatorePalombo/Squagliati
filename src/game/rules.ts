@@ -1,5 +1,5 @@
 // The core loop's pure rules: no browser, no state of their own, so Vitest runs them in Node.
-import type { Games, Mode, Shade } from './types';
+import type { Games, Mode, Shade, WorldId } from './types';
 
 /** Simulation step in seconds: motion is per second, never per frame. */
 export const STEP = 1 / 60;
@@ -63,13 +63,19 @@ export function roundWinner(alive: readonly { i: number }[], before: readonly { 
   return null;
 }
 
-/** The minigames in the order 'alternati' takes them. */
-export const ROTATION: readonly Mode[] = ['ombra', 'palloncino', 'castelli', 'onde'];
+/** Each world's minigames, in the order 'alternati' takes them. */
+export const ROTATIONS: Record<WorldId, readonly Mode[]> = {
+  isola: ['ombra', 'palloncino', 'castelli', 'onde'],
+  foresta: ['pigne', 'unduetre', 'lucciole', 'miele'],
+};
+/** The Isola's, kept under its old name. */
+export const ROTATION = ROTATIONS.isola;
 
-/** Which minigame a round plays: in turn they start with Ombra contesa. */
-export function modeFor(round: number, games: Games): Mode {
+/** Which minigame a round plays: one chosen, or the world's in turn from its first. */
+export function modeFor(round: number, games: Games, world: WorldId = 'isola'): Mode {
   if (games !== 'alternati') return games;
-  return ROTATION[(round - 1) % ROTATION.length];
+  const r = ROTATIONS[world];
+  return r[(round - 1) % r.length];
 }
 
 /** How many Palloncino rounds have been played up to this one (1 for the first). */

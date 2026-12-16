@@ -3,7 +3,7 @@
 import { tune } from '../config';
 import { CHARS, CHAR_NAME } from './palette';
 import { BOT_LEVEL, STEP, balloonRoundIndex, castleWinner, cloudSpeed as cloudSpeedOf, heat, inShade, makeRng, matchWinner, meltPerSecond, modeFor, teamsByStanding, waveHits, wavePace, roundWinner, shadeScale as shadeScaleOf, trailing } from './rules';
-import { ISOLA_DOORS, WALK, doorAt, onWalk } from './hub';
+import { DOORS_OF, WALKS, doorAt, onWalk } from './hub';
 import type { Castle, CharKind, Wave, Cloud, Ctrl, FxName, GameEvent, Input, OutReason, Player, Settings, SfxName, Shade, State, Umbrella } from './types';
 
 export interface Hooks {
@@ -16,7 +16,9 @@ let hooks: Hooks = { humanInput: () => ({ x: 0, z: 0, shove: false }), sfx() {},
 export function setHooks(h: Hooks): void { hooks = h; }
 
 /** What the options menu sets; defaults from data/config.json. */
-export const settings: Settings = { wins: tune.winsToMatch, games: 'alternati', bots: 'normali', volume: tune.volume };
+/** The path of the world being played. */
+const walk = () => WALKS[settings.world];
+export const settings: Settings = { wins: tune.winsToMatch, games: 'alternati', bots: 'normali', volume: tune.volume, world: 'isola' };
 
 /** Seats 0..3: who drives each character. null is a bot. */
 export const seats: Ctrl[] = [null, null, null, null];
@@ -63,12 +65,12 @@ export function startHub(): void {
   state.players = [0, 1, 2, 3].map(makePlayer);
   const people = state.players.filter(p => p.ctrl);
   people.forEach((p, k) => { p.x = (k - (people.length - 1) / 2) * 1.6; });
-  state.players.forEach(p => { p.z = (WALK.zBack + WALK.zFront) / 2; p.fx = 0; p.fz = 1; p.hp = p.hpMax = tune.hpPerScoop * 3; p.cool = 0; });
+  state.players.forEach(p => { p.z = (walk().zBack + walk().zFront) / 2; p.fx = 0; p.fz = 1; p.hp = p.hpMax = tune.hpPerScoop * 3; p.cool = 0; });
   state.phase = 'hub';
 }
 /** Everyone comes out of the huts (after the options or the boat), a step in front of the door. */
 export function leaveHuts(): void {
-  for (const p of state.players) if (p.inside) { p.inside = ''; p.z = WALK.zBack + 0.8; p.squash = 0.4; }
+  for (const p of state.players) if (p.inside) { p.inside = ''; p.z = walk().zBack + 0.8; p.squash = 0.4; }
 }
 /** One step on the boardwalk: people and bots walk (and may shove); the action at a door goes in or out. */
 export function updateHub(dt: number): void {
@@ -105,7 +107,7 @@ function respawnCloud(c: Cloud, inside: boolean): void {
 export function newRound(): void {
   state.round++;
   state.phase = 'intro'; state.phaseT = 0; state.winner = -1; state.winners = []; state.sunAng = -0.8;
-  state.mode = modeFor(state.round, settings.games);
+  state.mode = modeFor(state.round, settings.games, settings.world);
   // a tie-break between team-mates level on the target is a round for one winner, never a team one
   if (state.mode === 'castelli' && tiedOnTarget()) state.mode = settings.games === 'castelli' ? 'ombra' : modeFor(state.round + 1, 'alternati');
   const ombra = state.mode === 'ombra';
@@ -274,7 +276,7 @@ function botHub(p: Player): void {
   if (b.t <= 0) {
     b.t = 1.5 + rng() * 3;
     if (rng() < 0.35) { b.tx = p.x; b.tz = p.z; } // a pause
-    else { b.tx = WALK.x0 + 1 + rng() * (WALK.x1 - WALK.x0 - 2); b.tz = WALK.zBack + rng() * (WALK.zFront - WALK.zBack); }
+    else { const W = walk(); b.tx = W.x0 + 1 + rng() * (W.x1 - W.x0 - 2); b.tz = W.zBack + rng() * (W.zFront - W.zBack); }
   }
   const d = Math.hypot(b.tx - p.x, b.tz - p.z);
   b.ix = d > 0.3 ? (b.tx - p.x) / d * 0.45 : 0; b.iz = d > 0.3 ? (b.tz - p.z) / d * 0.45 : 0;
@@ -406,8 +408,8 @@ function updatePlayers(dt: number, frozen: boolean): void {
     const inp: Input = frozen ? { x: 0, z: 0, shove: false } : (p.bot ? botInput(p) : hooks.humanInput(p));
     if (state.phase === 'hub' && !p.ctrl) continue; // the Lungomare is the people's: the bots wait off stage
     if (state.phase === 'hub') { // the Lungomare: in by a door, out again; inside, nothing moves
-      if (p.inside) { if (inp.shove) { p.inside = ''; p.z = WALK.zBack + 0.8; p.squash = 0.4; hooks.sfx('menu'); events.push({ type: 'out', p: p.i }); } continue; }
-      const d = inp.shove && p.stun <= 0 ? doorAt(ISOLA_DOORS, p.x) : null;
+      if (p.inside) { if (inp.shove) { p.inside = ''; p.z = walk().zBack + 0.8; p.squash = 0.4; hooks.sfx('menu'); events.push({ type: 'out', p: p.i }); } continue; }
+      const d = inp.shove && p.stun <= 0 ? doorAt(DOORS_OF[settings.world], p.x) : null;
       if (d) { p.inside = d.id; p.vx = p.vz = 0; hooks.sfx('join', p.i); events.push({ type: 'in', p: p.i, door: d.id }); continue; }
     }
     let ix = inp.x, iz = inp.z; const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
@@ -475,7 +477,7 @@ function updatePlayers(dt: number, frozen: boolean): void {
       A.vx -= dx * bb; A.vz -= dz * bb; B.vx += dx * bb; B.vz += dz * bb;
     }
   }
-  if (state.phase === 'hub') for (const p of live) [p.x, p.z] = onWalk(p.x, p.z); // the boardwalk's ends and edges
+  if (state.phase === 'hub') for (const p of live) [p.x, p.z] = onWalk(p.x, p.z, walk()); // the boardwalk's ends and edges
   for (const c of state.castles) for (const p of live) { // castles are solid
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = rad + tune.castleRadius;
     if (d < m && d > 0) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; }
