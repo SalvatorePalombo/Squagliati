@@ -13,6 +13,7 @@ import { backdropToScreen, charTop, closeCamera, fx, hubFocus, render3d, sizeRen
 import { ISOLA_DOORS, colToX, consensus, doorAt, headcount, type Door } from './game/hub';
 import { PEDESTALS_PX, SIGN_PX, pixelScale, pixelToScreen } from './studio';
 import { WORLDS, stepWorld } from './game/mondi';
+import palleUrl from './models/palle';
 import { CHARS, PCSS, TCSS, TNAME } from './game/palette';
 import { STEP } from './game/rules';
 import * as sim from './game/sim';
@@ -303,35 +304,32 @@ function cardAt(i: number): { x: number; y: number; w: number; h: number } {
 const readyBox = (i: number): { x: number; y: number; w: number; h: number } => { const c = cardAt(i); return { x: c.x + 14, y: c.y + 62, w: c.w - 28, h: 32 }; };
 /** The world being pointed at on the studio's pedestals, and when a closed one was last tried. */
 const world = { sel: 0, nope: -9 };
-/** A globe's place on screen: standing on its pedestal, `r` its radius. */
-function globeAt(k: number): { x: number; y: number; r: number } {
-  const s = pixelScale(H), r = PEDESTALS_PX.w * 0.62 * s;
-  const [x, y] = pixelToScreen(PEDESTALS_PX.cols[k], PEDESTALS_PX.row, W, H);
-  return { x, y: y - r * 0.92, r };
+/** The worlds' snow globes, painted by Gemini (design/riferimento-palle.jpg, cut out by
+ *  tools/pubblico-ritaglia.py): six 200 × 230 cells side by side, in the order of WORLDS. */
+const globes = (() => { const i = new Image(); i.src = palleUrl; return i; })();
+const GLOBE_CELL = { w: 200, h: 230, step: 204 };
+/** A globe's place on screen, standing on its pedestal: (x, y) the middle of its glass, `r` the
+ *  glass's radius, `w` and `h` the whole picture and `foot` where its base touches the pedestal. */
+function globeAt(k: number): { x: number; y: number; r: number; w: number; h: number; foot: number } {
+  const s = pixelScale(H), w = PEDESTALS_PX.w * 1.3 * s, h = w * GLOBE_CELL.h / GLOBE_CELL.w;
+  const [x, foot] = pixelToScreen(PEDESTALS_PX.cols[k], PEDESTALS_PX.row + 6, W, H);
+  return { x, y: foot - h * 0.6, r: w * 0.47, w, h, foot };
 }
-/** One world's snow globe (until its painted one comes): glass, a tinted inside, snow, its name.
- *  The one pointed at bobs and glows; a closed one is dimmer, with a little lock. */
+/** One world's snow globe on its pedestal. The one pointed at bobs and glows; a closed one is
+ *  dimmed, with a little padlock. */
 function drawGlobe(k: number, t: number, on: boolean): void {
-  const wd = WORLDS[k], g = globeAt(k), bob = on ? Math.sin(t * 4) * g.r * 0.06 : 0, y = g.y + bob;
+  const wd = WORLDS[k], g = globeAt(k), bob = on ? -Math.abs(Math.sin(t * 4)) * g.h * 0.05 : 0;
   ctx.save();
   if (on) { ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = g.r * 0.9; }
-  const gr = ctx.createRadialGradient(g.x - g.r * 0.35, y - g.r * 0.4, g.r * 0.1, g.x, y, g.r);
-  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, wd.tint); gr.addColorStop(1, 'rgba(40,20,60,.85)');
-  ctx.globalAlpha = wd.open ? 1 : 0.55;
-  ctx.beginPath(); ctx.arc(g.x, y, g.r, 0, Math.PI * 2); ctx.fillStyle = gr; ctx.fill();
-  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
-  for (let f = 0; f < 6; f++) { // snow drifting inside
-    const a = f * 1.7 + t * 0.6, rr = g.r * (0.2 + (f % 3) * 0.22);
-    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(g.x + Math.cos(a) * rr, y + Math.sin(a * 1.3) * rr * 0.8, g.r * 0.05, 0, Math.PI * 2); ctx.fill();
-  }
-  if (!wd.open) { // a little padlock
-    const lx = g.x, ly = y + g.r * 0.15, u = g.r * 0.22;
+  if (!wd.open) ctx.filter = 'brightness(0.68) saturate(0.6)';
+  if (globes.complete && globes.naturalWidth) ctx.drawImage(globes, k * GLOBE_CELL.step, 0, GLOBE_CELL.w, GLOBE_CELL.h, g.x - g.w / 2, g.foot - g.h + bob, g.w, g.h);
+  ctx.restore();
+  if (!wd.open) { // a little padlock on the glass
+    const lx = g.x, ly = g.y + bob + g.r * 0.1, u = g.r * 0.22;
     ctx.lineWidth = u * 0.35; ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(lx, ly - u * 0.4, u * 0.55, Math.PI, 0); ctx.stroke();
     rrect(lx - u * 0.85, ly - u * 0.4, u * 1.7, u * 1.3, u * 0.25, '#ffd23f', '#7a4a10');
   }
-  ctx.restore();
-  text(wd.name, g.x, g.y + g.r * 1.45, Math.max(13, Math.round(g.r * 0.32)), on ? '#ffd23f' : '#fff7e8', 'center', '#3a1d55');
+  text(wd.name, g.x, g.foot + g.h * 0.2, Math.max(13, Math.round(g.r * 0.3)), on ? '#ffd23f' : '#fff7e8', 'center', '#3a1d55');
 }
 function selectInput(i: number): { d: number; ok: boolean } {
   const c = seats[i];
