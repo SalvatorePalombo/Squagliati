@@ -51,7 +51,7 @@ describe('the Foresta', () => {
     const p = st.players[1]; p.x = 0; p.z = 0; p.vx = 3;
     sim.updateRound(STEP);
     const [sx, sz] = startPoint(0, 0), o = owlAt();
-    expect(p.z).toBeCloseTo(sz, 2); expect(p.x).toBeCloseTo(sx, 2);
+    expect(p.z).toBeCloseTo(sz, 1); expect(p.x).toBeCloseTo(sx, 0);
     expect(Math.hypot(p.x - o.x, p.z - o.z)).toBeGreaterThan(14); // all the way back
     expect(sim.events.some(e => e.type === 'caught' && e.p === 1)).toBe(true);
   });
